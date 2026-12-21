@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Construction Site Management System</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg:#f3f5f8; --surface:#fff; --surface-soft:#f8fafc;
+    --text:#172033; --muted:#687386; --line:#e4e9f0;
+    --accent:#b96824; --accent-dark:#92501d; --accent-soft:#fff2e6;
+    --green:#16845b; --green-soft:#e8f7f0; --red:#c43d45; --red-soft:#fff0f0;
+    --blue:#3869a8; --shadow:0 8px 24px rgba(25,38,59,.055);
+  }
+  :root[data-theme=dark] {
+    color-scheme:dark; --bg:#111722; --surface:#1b2432; --surface-soft:#222d3d;
+    --text:#edf2f8; --muted:#a4afbf; --line:#344154; --accent:#f0a45f;
+    --accent-dark:#ffc18b; --accent-soft:#493522; --green:#5bd3a0;
+    --green-soft:#183c32; --red:#ff8589; --red-soft:#48282d; --blue:#8ab8f2;
+    --shadow:0 8px 24px rgba(0,0,0,.16);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+  button,input,select { font:inherit; }
+  .app { display:flex; min-height:100vh; }
+  nav { width:238px; flex:0 0 238px; min-height:100vh; padding:24px 15px; background:var(--surface);
+    border-right:1px solid var(--line); position:sticky; top:0; height:100vh; }
+  nav h1 { display:flex; align-items:center; gap:10px; margin:0 8px 7px; font-size:16px; letter-spacing:-.3px; }
+  nav h1:before { content:"CS"; display:grid; place-items:center; width:34px; height:34px; border-radius:10px;
+    color:#fff; background:var(--accent); font-size:12px; font-weight:800; }
+  nav .nav-sub { color:var(--muted); font-size:11px; margin:0 8px 28px 52px; }
+  nav button { display:flex; align-items:center; width:100%; gap:11px; margin:4px 0; padding:10px 12px;
+    border:0; border-radius:9px; background:transparent; color:var(--muted); text-align:left;
+    font-weight:600; cursor:pointer; transition:.15s ease; }
+  nav button:before { content:""; width:7px; height:7px; border:2px solid currentColor; border-radius:3px; opacity:.7; }
+  nav button:hover { color:var(--text); background:var(--surface-soft); }
+  nav button.on { color:var(--accent-dark); background:var(--accent-soft); }
+  main { flex:1; min-width:0; max-width:1600px; margin:0 auto; padding:30px clamp(18px,3vw,44px); }
+  .view h2 { margin:0 0 5px; font-size:25px; letter-spacing:-.8px; }
+  .view h2 + .muted { margin:0 0 22px; }
+  h3 { margin:0 0 14px; font-size:15px; letter-spacing:-.2px; }
+  .card { padding:20px; margin:0 0 18px; overflow-x:auto; background:var(--surface);
+    border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); }
+  .cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:22px 0 18px; }
+  .cards div { min-height:105px; padding:17px 18px; background:var(--surface); border:1px solid var(--line);
+    border-radius:14px; box-shadow:var(--shadow); color:var(--muted); font-size:12px; font-weight:650; }
+  .cards b { display:block; margin-bottom:5px; color:var(--text); font-size:28px; letter-spacing:-1px; }
+  #ptext { display:block; margin-bottom:12px; font-size:15px; font-weight:700; }
+  progress { width:100%; height:10px; overflow:hidden; border:0; border-radius:20px; background:var(--surface-soft); }
+  progress::-webkit-progress-bar { background:var(--surface-soft); border-radius:20px; }
+  progress::-webkit-progress-value { background:var(--accent); border-radius:20px; }
+  progress::-moz-progress-bar { background:var(--accent); border-radius:20px; }
+  form { display:flex; flex-wrap:wrap; align-items:center; gap:9px; margin:0 0 15px; }
+  input,select { min-height:39px; max-width:100%; padding:8px 11px; color:var(--text); background:var(--surface);
+    border:1px solid var(--line); border-radius:8px; outline:none; }
+  input:focus,select:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+  input::placeholder { color:var(--muted); }
+  input[type=search], #sw,#sm,#se,#st { width:min(100%,310px); margin:4px 0 12px; }
+  button { min-height:36px; padding:7px 12px; color:var(--text); background:var(--surface-soft);
+    border:1px solid var(--line); border-radius:8px; font-weight:600; cursor:pointer; transition:.15s ease; }
+  button:hover:not(:disabled) { border-color:var(--accent); color:var(--accent-dark); transform:translateY(-1px); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  form button[type=submit] { color:#fff; background:var(--accent); border-color:var(--accent); }
+  form button[type=submit]:hover { color:#fff; background:var(--accent-dark); }
+  table { width:100%; border-collapse:separate; border-spacing:0; min-width:560px; }
+  th,td { padding:12px 11px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
+  th { color:var(--muted); background:var(--surface-soft); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  th:first-child { border-radius:7px 0 0 7px; } th:last-child { border-radius:0 7px 7px 0; }
+  td { font-size:13px; } tbody tr:hover td { background:var(--surface-soft); }
+  td button { min-height:31px; margin:2px 3px 2px 0; padding:5px 9px; font-size:12px; }
+  td input { min-height:31px; width:68px; padding:4px 7px; }
+  .due { color:var(--red); font-weight:700; }
+  .muted { color:var(--muted); font-size:12px; }
+  #recent > div,#log > div { padding:11px 2px; border-bottom:1px solid var(--line); }
+  #recent > div:last-child,#log > div:last-child { border-bottom:0; }
+  [hidden] { display:none!important; }
+  @media (min-width:1200px) { .cards { grid-template-columns:repeat(6,minmax(0,1fr)); } }
+  @media (max-width:900px) { nav { width:205px; flex-basis:205px; } .cards { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+  @media (max-width:650px) {
+    .app { display:block; } nav { position:static; width:100%; height:auto; min-height:0; padding:13px;
+      border-right:0; border-bottom:1px solid var(--line); }
+    nav h1 { margin-bottom:2px; } nav .nav-sub { margin:0 0 10px 52px; }
+    nav button { display:inline-flex; width:auto; padding:8px 10px; font-size:12px; }
+    main { padding:20px 13px; } .cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+    .cards div { min-height:88px; padding:13px; } .cards b { font-size:23px; }
+    .card { padding:14px; border-radius:11px; } form > input,form > select { flex:1 1 140px; }
+  }
+
+  /* Professional visual layer */
+  body, body * { font-family: "DejaVu Sans", Arial, Helvetica, sans-serif !important; }
+  body { font-size:13px; letter-spacing:-.12px; }
+  .app { background:var(--bg); }
+  nav {
+    width:252px; flex-basis:252px; padding:25px 17px; background:#172333;
+    border-right:0; color:#edf3f9; box-shadow:5px 0 24px rgba(17,31,49,.08); z-index:2;
+  }
+  nav h1 { color:#fff; font-size:15px; font-weight:750; letter-spacing:-.45px; margin:0 8px 5px; }
+  nav h1:before {
+    width:39px; height:39px; border-radius:11px; color:#172333; background:#f0a35d;
+    font-size:12px; box-shadow:0 5px 13px rgba(240,163,93,.22);
+  }
+  nav .nav-sub { color:#91a0b2; font-size:9px; font-weight:700; letter-spacing:1.15px; margin:0 0 33px 57px; }
+  nav button {
+    color:#aebaca; margin:5px 0; padding:12px 13px; border-radius:9px;
+    font-size:12px; font-weight:650; gap:12px;
+  }
+  nav button:before { width:8px; height:8px; border:1.7px solid currentColor; border-radius:2px; }
+  nav button:hover { color:#fff; background:#26364a; }
+  nav button.on { color:#ffd0a4; background:rgba(240,163,93,.14); box-shadow:inset 3px 0 #f0a35d; }
+  main { max-width:none; padding:0 clamp(22px,3.3vw,52px) 48px; }
+  .topbar {
+    height:76px; display:flex; align-items:center; justify-content:space-between; gap:18px;
+    margin:0 0 34px; border-bottom:1px solid var(--line);
+  }
+  .topbar > div:first-child { display:flex; flex-direction:column; gap:3px; }
+  .topbar strong { font-size:14px; font-weight:750; letter-spacing:-.3px; }
+  .eyebrow { color:var(--muted); font-size:9px; font-weight:800; letter-spacing:1.25px; }
+  .topbar-right { display:flex; align-items:center; gap:9px; color:var(--muted); font-size:11px; font-weight:600; }
+  .system-dot { width:8px; height:8px; border-radius:50%; background:#20a875; box-shadow:0 0 0 4px rgba(32,168,117,.12); }
+  .topbar-divider { height:17px; width:1px; background:var(--line); margin:0 5px; }
+  .view h2 { margin:0 0 7px; color:var(--text); font-size:27px; line-height:1.2; font-weight:780; letter-spacing:-1.1px; }
+  .view h2 + .muted { margin:0 0 27px; color:var(--muted); font-size:12px; }
+  h3 { color:var(--text); font-size:14px; font-weight:750; margin:0 0 16px; }
+  .card {
+    padding:22px 23px; margin:0 0 18px; border:1px solid var(--line); border-radius:13px;
+    background:var(--surface); box-shadow:0 4px 16px rgba(24,39,59,.035);
+  }
+  .cards { gap:13px; margin:25px 0 18px; }
+  .cards div {
+    position:relative; min-height:112px; padding:19px 17px; overflow:hidden;
+    border:1px solid var(--line); border-radius:12px; box-shadow:0 4px 15px rgba(24,39,59,.035);
+    background:var(--surface); color:var(--muted); font-size:11px; font-weight:700;
+    text-transform:uppercase; letter-spacing:.55px;
+  }
+  .cards div:after {
+    content:""; position:absolute; right:-17px; top:-22px; width:76px; height:76px;
+    border-radius:50%; background:var(--accent-soft); opacity:.85;
+  }
+  .cards div:nth-child(2):after { background:#e8f1ff; }
+  .cards div:nth-child(3):after { background:#e7f6ef; }
+  .cards div:nth-child(4):after { background:#f0ebff; }
+  .cards div:nth-child(5):after { background:#e7f6ef; }
+  .cards div:nth-child(6):after { background:#fff0e5; }
+  .cards b { position:relative; z-index:1; display:block; margin:0 0 8px; color:var(--text);
+    font-size:30px; line-height:1.1; font-weight:780; letter-spacing:-1.2px; }
+  #ptext { font-size:14px; font-weight:750; margin-bottom:15px; }
+  progress { height:9px; background:#edf0f4; }
+  progress::-webkit-progress-bar { background:#edf0f4; }
+  progress::-webkit-progress-value { background:linear-gradient(90deg,#b96824,#e8a15e); }
+  progress::-moz-progress-bar { background:#b96824; }
+  form { gap:9px; margin-bottom:16px; }
+  input,select {
+    min-height:40px; padding:9px 12px; border-radius:8px; border:1px solid var(--line);
+    background:var(--surface-soft); color:var(--text); font-size:12px;
+  }
+  input:focus,select:focus { background:var(--surface); border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+  input::placeholder { color:#929dad; }
+  button {
+    min-height:37px; padding:8px 13px; border:1px solid var(--line); border-radius:8px;
+    background:var(--surface); color:var(--text); font-size:11px; font-weight:700;
+  }
+  button:hover:not(:disabled) { transform:translateY(-1px); border-color:var(--accent); color:var(--accent-dark); }
+  form button[type=submit] { background:#b96824; border-color:#b96824; color:#fff; box-shadow:0 3px 8px rgba(185,104,36,.16); }
+  form button[type=submit]:hover { background:#99551f; color:#fff; }
+  table { min-width:600px; border-collapse:separate; border-spacing:0; }
+  th,td { padding:13px 12px; border-bottom:1px solid var(--line); }
+  th { background:var(--surface-soft); color:var(--muted); font-size:10px; font-weight:800; letter-spacing:.7px; }
+  th:first-child { border-radius:7px 0 0 7px; } th:last-child { border-radius:0 7px 7px 0; }
+  td { color:var(--text); font-size:12px; }
+  tbody tr:last-child td { border-bottom:0; }
+  tbody tr:hover td { background:var(--surface-soft); }
+  td button { min-height:30px; padding:5px 9px; font-size:10px; }
+  td input { min-height:30px; }
+  .due { display:inline-flex; align-items:center; padding:4px 8px; border-radius:20px;
+    color:var(--red); background:var(--red-soft); font-size:10px; font-weight:750; }
+  #recent > div,#log > div { padding:13px 4px; border-bottom:1px solid var(--line); color:var(--muted); font-size:12px; }
+  #recent > div:last-child,#log > div:last-child { border-bottom:0; }
+  @media (min-width:1200px) { .cards { grid-template-columns:repeat(6,minmax(0,1fr)); } }
+  @media (max-width:900px) {
+    nav { width:218px; flex-basis:218px; }
+    .cards { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    main { padding-left:24px; padding-right:24px; }
+  }
+  @media (max-width:650px) {
+    .app { display:block; }
+    nav { position:static; width:100%; height:auto; min-height:0; padding:13px; }
+    nav h1 { margin-bottom:3px; } nav .nav-sub { margin:0 0 10px 57px; }
+    nav button { display:inline-flex; width:auto; padding:8px 10px; font-size:10px; }
+    main { padding:0 13px 28px; }
+    .topbar { height:62px; margin-bottom:24px; }
+    .topbar-right { font-size:9px; }
+    .cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+    .cards div { min-height:91px; padding:13px; }
+    .cards b { font-size:24px; }
+    .card { padding:15px; border-radius:10px; }
+    form > input,form > select { flex:1 1 135px; }
+  }
+
+</style>
+</head>
+<body>
+<div class="app">
+<nav id="nav"><h1>Site Manager</h1><div class="nav-sub">CONSTRUCTION OPERATIONS</div></nav>
+<main>
+<header class="topbar">
+  <div><span class="eyebrow">CONSTRUCTION OPERATIONS</span><strong>Site workspace</strong></div>
+  <div class="topbar-right"><span class="system-dot"></span><span>System ready</span><span class="topbar-divider"></span><span>Management portal</span></div>
+</header>
+
+<div class="view" id="v-dashboard">
+  <h2>Dashboard</h2><p class="muted">Overview of your construction site activities and resources.</p>
+  <div class="cards" id="cards"></div>
+  <div class="card"><b id="ptext"></b><progress id="bar" max="100" value="0"></progress></div>
+  <div class="card"><h3>Recent notifications</h3><div id="recent"></div></div>
+</div>
+
+<div class="view" id="v-workers" hidden>
+  <h2>Worker Management</h2><p class="muted">Register workers and keep track of task assignments.</p>
+  <div class="card">
+    <form id="fw"><input name="name" placeholder="Name" required><input name="role" placeholder="Role" required>
+      <button type="submit">Add</button><button type="button" class="cancel" hidden>Cancel</button></form>
+    <input id="sw" placeholder="Search workers"><div id="tw"></div>
+  </div>
+</div>
+
+<div class="view" id="v-materials" hidden>
+  <h2>Material Management</h2><p class="muted">Monitor inventory, stock movement and low-stock levels.</p>
+  <div class="card">
+    <form id="fm"><input name="name" placeholder="Name" required><input name="unit" placeholder="Unit (bags, kg...)" >
+      <input name="qty" type="number" min="0" value="0" title="Quantity" data-add-only>
+      <input name="min" type="number" min="0" value="0" title="Minimum stock">
+      <button type="submit">Add</button><button type="button" class="cancel" hidden>Cancel</button></form>
+    <input id="sm" placeholder="Search materials"><div id="tm"></div>
+  </div>
+</div>
+
+<div class="view" id="v-equipment" hidden>
+  <h2>Equipment Management</h2><p class="muted">Track equipment availability and maintenance schedules.</p>
+  <div class="card">
+    <form id="fe"><input name="name" placeholder="Name" required><input name="due" type="date" required title="Next maintenance">
+      <button type="submit">Add</button><button type="button" class="cancel" hidden>Cancel</button></form>
+    <input id="se" placeholder="Search equipment"><div id="te"></div>
+  </div>
+</div>
+
+<div class="view" id="v-tasks" hidden>
+  <h2>Task Management</h2><p class="muted">Assign work, set priorities and monitor task progress.</p>
+  <div class="card">
+    <form id="ft"><input name="title" placeholder="Task title" required><input name="description" placeholder="Description">
+      <select name="worker"></select>
+      <select name="priority"><option>Low</option><option selected>Medium</option><option>High</option></select>
+      <input name="deadline" type="date" title="Deadline">
+      <button type="submit">Assign</button><button type="button" class="cancel" hidden>Cancel</button></form>
+    <input id="st" placeholder="Search tasks"><div id="tt"></div>
+  </div>
+</div>
+
+<div class="view" id="v-notifications" hidden>
+  <h2>Notifications</h2><div class="card" id="log"></div>
+</div>
+
+<div class="view" id="v-reports" hidden>
+  <h2>Reports</h2>
+  <div class="card"><h3>Task completion</h3><div id="r1"></div></div>
+  <div class="card"><h3>Material usage</h3><div id="r2"></div></div>
+  <div class="card"><h3>Equipment maintenance</h3><div id="r3"></div></div>
+</div>
+
+<div class="view" id="v-settings" hidden>
+  <h2>Settings</h2>
+  <div class="card">
+    <p><label>Theme <select id="theme"><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label></p>
+    <p><label>Refresh every <select id="refresh"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option></select></label></p>
+    <p class="muted">Preferences are saved in this browser.</p>
+  </div>
+</div>
+
+</main>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  kids.forEach(k => e.append(k));
+  return e;
+};
+const enc = encodeURIComponent;
+const nice = v => ({ InUse: 'In use', UnderMaintenance: 'Under maintenance', InProgress: 'In progress' })[v] || v;
+const day = d => d ? d.slice(0, 10) : '';
+const btn = (text, fn, disabled = false) => el('button', { textContent: text, onclick: fn, disabled });
+let S = null, editing = {}, poll;
+let cfg = { theme: 'auto', refresh: 5 };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('cfg') || '{}')); } catch {}
+
+async function api(method, url, body) {
+  const r = await fetch(url, {
+    method, headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({ error: 'Request failed' }));
+    alert(e.error);
+  }
+  await load(true);
+  return r.ok;
+}
+
+function table(target, heads, rows) {
+  const t = el('table', {}, el('tr', {}, ...heads.map(h => el('th', { textContent: h }))));
+  if (!rows.length) {
+    const empty = el('tr', {}, el('td', { colSpan: heads.length, textContent: 'No records yet. Add your first entry using the form above.' }));
+    empty.firstChild.style.cssText = 'padding:22px 12px;text-align:center;color:var(--muted);';
+    t.append(empty);
+  } else {
+    rows.forEach(r => t.append(el('tr', {}, ...r.map(c => el('td', {}, c)))));
+  }
+  $(target).replaceChildren(t);
+}
+
+const has = (box, ...fields) => fields.join(' ').toLowerCase().includes($(box).value.trim().toLowerCase());
+const del = (url, what) => btn('Delete', () => { if (confirm('Delete ' + what + '?')) api('DELETE', url); });
+const span = (...k) => el('span', {}, ...k);
+const colored = (text, bad) => el('span', { textContent: text, className: bad ? 'due' : '' });
+
+async function load(force) {
+  if (!force && document.activeElement?.closest('table')) return;
+  S = await (await fetch('/api/state')).json();
+  render();
+}
+
+function render() {
+  const done = S.tasks.filter(t => t.status === 'Completed').length;
+  $('#cards').replaceChildren(...[['Workers', S.workers.length], ['Materials', S.materials.length],
+    ['Equipment', S.equipment.length], ['Tasks', S.tasks.length], ['Completed', done],
+    ['Progress', Math.round(S.progress) + '%']].map(([k, v]) =>
+      el('div', {}, el('b', { textContent: v }), k)));
+  $('#bar').value = S.progress;
+  $('#ptext').textContent = `Project progress: ${Math.round(S.progress)}%`;
+  const line = n => el('div', { textContent: new Date(n.time).toLocaleString() + '  ' + n.message });
+  const recent = S.notifications.slice(0, 5).map(line);
+  const allLogs = S.notifications.map(line);
+  if (!recent.length) recent.push(el('div', { textContent: 'No notifications yet. Important site events will appear here.' }));
+  if (!allLogs.length) allLogs.push(el('div', { textContent: 'Your notification history is empty.' }));
+  $('#recent').replaceChildren(...recent);
+  $('#log').replaceChildren(...allLogs);
+
+  table('#tw', ['Name', 'Role', 'Assigned tasks', ''], S.workers
+    .filter(w => has('#sw', w.name, w.role)).map(w => {
+      const mine = S.tasks.filter(t => t.workerId === w.id);
+      return [w.name, w.role, mine.map(t => `${t.title} (${nice(t.status)})`).join(', ') || 'None',
+        span(btn('Edit', () => startEdit('fw', w.id, { name: w.name, role: w.role })),
+          del('/api/workers/' + enc(w.id), w.name))];
+    }));
+
+  table('#tm', ['Name', 'Quantity', 'Minimum', 'Amount / actions'], S.materials
+    .filter(m => has('#sm', m.name, m.unit)).map(m => {
+      const amt = el('input', { type: 'number', min: 1, value: 1, style: 'width:70px' });
+      const move = kind => () => api('POST', `/api/materials/${enc(m.id)}/${kind}`, { amount: amt.valueAsNumber || 0 });
+      return [m.name, colored(`${m.quantity} ${m.unit}`, m.quantity <= m.minimumLevel), `${m.minimumLevel} ${m.unit}`,
+        span(amt, btn('Use', move('consume')), btn('Receive', move('receive')),
+          btn('Edit', () => startEdit('fm', m.id, { name: m.name, unit: m.unit, min: m.minimumLevel })),
+          del('/api/materials/' + enc(m.id), m.name))];
+    }));
+
+  table('#te', ['Name', 'Next maintenance', 'Status', 'Service history', ''], S.equipment
+    .filter(e => has('#se', e.name, nice(e.status))).map(e => {
+      const setStatus = st => () => api('POST', `/api/equipment/${enc(e.id)}/status`, { status: st });
+      const maint = e.status === 'UnderMaintenance';
+      return [e.name, day(e.nextMaintenance), colored(nice(e.status), maint),
+        e.history.length ? e.history.map(day).join(', ') : 'None',
+        span(btn('In use', setStatus('InUse'), maint || e.status === 'InUse'),
+          btn('Available', setStatus('Available'), maint || e.status === 'Available'),
+          btn('Mark serviced', () => api('POST', `/api/equipment/${enc(e.id)}/service`)),
+          btn('Edit', () => startEdit('fe', e.id, { name: e.name, due: day(e.nextMaintenance) })),
+          del('/api/equipment/' + enc(e.id), e.name))];
+    }));
+
+  table('#tt', ['Task', 'Worker', 'Priority', 'Deadline', 'Status', ''], S.tasks
+    .filter(t => has('#st', t.title, t.description, t.workerName, t.status)).map(t => [
+      t.title + (t.description ? ' - ' + t.description : ''), t.workerName, t.priority, day(t.deadline), nice(t.status),
+      span(btn('Start', () => api('POST', `/api/tasks/${enc(t.id)}/start`), t.status !== 'Pending'),
+        btn('Complete', () => api('POST', `/api/tasks/${enc(t.id)}/complete`), t.status === 'Completed'),
+        btn('Edit', () => startEdit('ft', t.id, { title: t.title, description: t.description, worker: t.workerId,
+          priority: t.priority, deadline: day(t.deadline) }), t.status === 'Completed'),
+        del('/api/tasks/' + enc(t.id), t.title))]));
+
+  const sel = $('#ft select[name=worker]'), keep = sel.value;
+  sel.replaceChildren(...S.workers.map(w => el('option', { value: w.id, textContent: w.name })));
+  sel.value = keep;
+
+  table('#r1', ['Priority', 'Total', 'Completed', 'Completion'], ['High', 'Medium', 'Low'].map(p => {
+    const all = S.tasks.filter(t => t.priority === p), c = all.filter(t => t.status === 'Completed').length;
+    return [p, String(all.length), String(c), all.length ? Math.round(100 * c / all.length) + '%' : '-'];
+  }));
+  table('#r2', ['Material', 'Received', 'Consumed', 'In stock'], S.materials.map(m =>
+    [m.name, `${m.totalReceived} ${m.unit}`, `${m.totalConsumed} ${m.unit}`, `${m.quantity} ${m.unit}`]));
+  table('#r3', ['Equipment', 'Status', 'Next maintenance', 'Services done'], S.equipment.map(e =>
+    [e.name, nice(e.status), day(e.nextMaintenance), String(e.history.length)]));
+}
+
+// ---- forms: add and edit share one form ----
+const forms = {
+  fw: { url: '/api/workers', body: f => ({ name: f.name, role: f.role }) },
+  fm: { url: '/api/materials', body: f => ({ name: f.name, unit: f.unit, quantity: +f.qty, minimum: +f.min }) },
+  fe: { url: '/api/equipment', body: f => ({ name: f.name, due: f.due }) },
+  ft: { url: '/api/tasks', body: f => ({ title: f.title, description: f.description, workerId: f.worker,
+        priority: f.priority, deadline: f.deadline || null }) }
+};
+
+function startEdit(id, itemId, values) {
+  const form = $('#' + id);
+  Object.entries(values).forEach(([k, v]) => form.elements[k].value = v);
+  form.querySelectorAll('[data-add-only]').forEach(i => i.disabled = true);
+  form.querySelector('[type=submit]').textContent = 'Save';
+  form.querySelector('.cancel').hidden = false;
+  editing[id] = itemId;
+  form.scrollIntoView({ block: 'center' });
+}
+
+function resetForm(id) {
+  const form = $('#' + id);
+  editing[id] = null;
+  form.reset();
+  form.querySelectorAll('[data-add-only]').forEach(i => i.disabled = false);
+  form.querySelector('[type=submit]').textContent = id === 'ft' ? 'Assign' : 'Add';
+  form.querySelector('.cancel').hidden = true;
+}
+
+for (const [id, c] of Object.entries(forms)) {
+  $('#' + id).addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const body = c.body(Object.fromEntries(new FormData(ev.target)));
+    const ok = editing[id]
+      ? await api('PUT', `${c.url}/${enc(editing[id])}`, body)
+      : await api('POST', c.url, body);
+    if (ok) resetForm(id);
+  });
+  $('#' + id + ' .cancel').onclick = () => resetForm(id);
+}
+['sw', 'sm', 'se', 'st'].forEach(id => $('#' + id).addEventListener('input', () => S && render()));
+
+// ---- navigation and settings ----
+const views = [['dashboard', 'Dashboard'], ['workers', 'Workers'], ['materials', 'Materials'], ['equipment', 'Equipment'],
+  ['tasks', 'Tasks'], ['notifications', 'Notifications'], ['reports', 'Reports'], ['settings', 'Settings']];
+views.forEach(([v, text]) => $('#nav').append(el('button', { textContent: text, onclick: () => show(v) })));
+$("#nav").querySelectorAll('button').forEach((b, i) => b.dataset.v = views[i][0]);
+
+function show(v) {
+  document.querySelectorAll('.view').forEach(d => d.hidden = d.id !== 'v-' + v);
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  location.hash = v;
+}
+
+function applyCfg() {
+  document.documentElement.dataset.theme = cfg.theme;
+  try { localStorage.setItem('cfg', JSON.stringify(cfg)); } catch {}
+  clearInterval(poll);
+  poll = setInterval(load, cfg.refresh * 1000);
+}
+$('#theme').value = cfg.theme;
+$('#refresh').value = String(cfg.refresh);
+$('#theme').onchange = e => { cfg.theme = e.target.value; applyCfg(); };
+$('#refresh').onchange = e => { cfg.refresh = +e.target.value; applyCfg(); };
+
+applyCfg();
+show(views.some(v => v[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard');
+load(true);
+</script>
+</body>
+</html>
