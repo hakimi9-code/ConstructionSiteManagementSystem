@@ -1,10 +1,12 @@
 
 using ConstructionSite;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace ConstructionSite.Data;
 
-public class ApplicationDbContext : DbContext
+public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>
 {
     public ApplicationDbContext(
         DbContextOptions<ApplicationDbContext> options)
@@ -12,18 +14,69 @@ public class ApplicationDbContext : DbContext
     {
     }
 
-    // Database tables
+    // Identity and the deployed company/site tables.
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<Site> Sites => Set<Site>();
-    public DbSet<Worker> Workers => Set<Worker>();
-    public DbSet<Material> Materials => Set<Material>();
-    public DbSet<Equipment> Equipment => Set<Equipment>();
-    public DbSet<WorkTask> Tasks => Set<WorkTask>();
-    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<CompanyMembership> CompanyMemberships => Set<CompanyMembership>();
+    public DbSet<CompanyCreationIdempotency> CompanyCreationIdempotencyRecords => Set<CompanyCreationIdempotency>();
+    public DbSet<CompanyRoleDefinition> CompanyRoleDefinitions => Set<CompanyRoleDefinition>();
+    public DbSet<CompanyMembershipRole> CompanyMembershipRoles => Set<CompanyMembershipRole>();
+    public DbSet<Permission> Permissions => Set<Permission>();
+    public DbSet<CompanyRolePermission> CompanyRolePermissions => Set<CompanyRolePermission>();
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<ProjectRoleDefinition> ProjectRoleDefinitions => Set<ProjectRoleDefinition>();
+    public DbSet<ProjectMembership> ProjectMemberships => Set<ProjectMembership>();
+    public DbSet<ProjectRolePermission> ProjectRolePermissions => Set<ProjectRolePermission>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        // Operational data remains JSON-backed in this phase. Site has
+        // navigation properties to these CLR types, so ignore them explicitly
+        // to keep this migration limited to Identity tables.
+        modelBuilder.Ignore<Worker>();
+        modelBuilder.Ignore<Material>();
+        modelBuilder.Ignore<Equipment>();
+        modelBuilder.Ignore<WorkTask>();
+        modelBuilder.Ignore<Notification>();
+
+        modelBuilder.Entity<AppUser>(entity =>
+        {
+            entity.Property(user => user.DisplayName)
+                .IsRequired()
+                .HasMaxLength(150);
+
+            entity.Property(user => user.Status)
+                .HasConversion<string>()
+                .IsRequired()
+                .HasMaxLength(20)
+                .HasDefaultValue(AppUserStatus.Active);
+
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_AspNetUsers_Status",
+                "\"Status\" IN ('Active', 'Disabled')"));
+
+            entity.Property(user => user.CreatedAtUtc)
+                .IsRequired();
+
+            entity.Property(user => user.UpdatedAtUtc)
+                .IsRequired();
+
+            entity.Property(user => user.Email)
+                .IsRequired()
+                .HasMaxLength(256);
+
+            entity.Property(user => user.NormalizedEmail)
+                .IsRequired()
+                .HasMaxLength(256);
+
+            // Identity's default email index is non-unique. Make the database
+            // constraint authoritative in addition to RequireUniqueEmail.
+            entity.HasIndex(user => user.NormalizedEmail)
+                .IsUnique()
+                .HasDatabaseName("EmailIndex");
+        });
 
         // Company configuration
         modelBuilder.Entity<Company>(entity =>
@@ -34,7 +87,86 @@ public class ApplicationDbContext : DbContext
                 .IsRequired()
                 .HasMaxLength(150);
 
+            entity.Property(c => c.Address)
+                .HasMaxLength(250)
+                .IsRequired(false);
+
+            entity.Property(c => c.PhoneNumber)
+                .HasMaxLength(30)
+                .IsRequired(false);
+
+            entity.Property(c => c.Email)
+                .IsRequired()
+                .HasMaxLength(150);
+
+            entity.Property(c => c.Slug)
+                .IsRequired()
+                .HasMaxLength(80);
+
+            entity.Property(c => c.DefaultTimeZone)
+                .IsRequired()
+                .HasMaxLength(100)
+                .HasDefaultValue("Africa/Addis_Ababa");
+
+            // Npgsql maps a generated uint row-version token to PostgreSQL's
+            // built-in xmin system column; no user-managed column is created.
+            entity.Property<uint>("xmin")
+                .IsRowVersion();
+
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_Companies_Slug_Lowercase",
+                "\"Slug\" = lower(\"Slug\")"));
+
+            entity.HasOne(c => c.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(c => c.CreatedByUserId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Restrict);
+
             entity.HasIndex(c => c.Name);
+            entity.HasIndex(c => c.Slug).IsUnique();
+        });
+
+        modelBuilder.Entity<CompanyCreationIdempotency>(entity =>
+        {
+            entity.HasKey(record => record.Id);
+
+            entity.Property(record => record.IdempotencyKey)
+                .IsRequired()
+                .HasMaxLength(36);
+
+            entity.Property(record => record.RequestHash)
+                .IsRequired()
+                .HasColumnType("bytea");
+
+            entity.Property(record => record.CreatedAtUtc)
+                .HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .IsRequired();
+
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_CompanyCreationIdempotency_RequestHash_Length",
+                    "octet_length(\"RequestHash\") = 32");
+                table.HasCheckConstraint(
+                    "CK_CompanyCreationIdempotency_IdempotencyKey_UuidV4",
+                    "\"IdempotencyKey\" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'");
+            });
+
+            entity.HasOne(record => record.User)
+                .WithMany()
+                .HasForeignKey(record => record.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(record => record.Company)
+                .WithMany()
+                .HasForeignKey(record => record.CompanyId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(record => new { record.UserId, record.IdempotencyKey })
+                .IsUnique();
+            entity.HasIndex(record => record.CompanyId);
         });
 
         // Site configuration
@@ -54,96 +186,324 @@ public class ApplicationDbContext : DbContext
             entity.HasIndex(s => s.CompanyId);
         });
 
-        // Worker configuration
-        modelBuilder.Entity<Worker>(entity =>
-        {
-            entity.HasKey(w => w.Id);
-
-            entity.Property(w => w.Name)
-                .IsRequired();
-
-            entity.Property(w => w.Role)
-                .IsRequired();
-
-            entity.HasOne(w => w.Site)
-                .WithMany(s => s.Workers)
-                .HasForeignKey(w => w.SiteId)
-                .OnDelete(DeleteBehavior.Restrict);
-
-            entity.HasIndex(w => w.SiteId);
-        });
-
-        // Material configuration
-        modelBuilder.Entity<Material>(entity =>
+        modelBuilder.Entity<CompanyMembership>(entity =>
         {
             entity.HasKey(m => m.Id);
+            entity.HasAlternateKey(m => new { m.CompanyId, m.Id });
 
-            entity.Property(m => m.Name)
+            entity.Property(m => m.Status)
+                .HasConversion<string>()
+                .HasMaxLength(20)
+                .HasDefaultValue(CompanyMembershipStatus.Active)
                 .IsRequired();
 
-            entity.HasOne(m => m.Site)
-                .WithMany(s => s.Materials)
-                .HasForeignKey(m => m.SiteId)
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_CompanyMemberships_Status",
+                "\"Status\" IN ('Active', 'Suspended', 'Removed')"));
+
+            entity.Property(m => m.JoinedAtUtc)
+                .HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .IsRequired();
+
+            entity.Property(m => m.CreatedAtUtc)
+                .HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .IsRequired();
+
+            entity.HasOne(m => m.Company)
+                .WithMany(c => c.Memberships)
+                .HasForeignKey(m => m.CompanyId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            entity.HasIndex(m => m.SiteId);
+            entity.HasOne(m => m.User)
+                .WithMany()
+                .HasForeignKey(m => m.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(m => new { m.CompanyId, m.UserId }).IsUnique();
+            entity.HasIndex(m => new { m.UserId, m.Status });
         });
 
-        // Equipment configuration
-        modelBuilder.Entity<Equipment>(entity =>
+        modelBuilder.Entity<CompanyRoleDefinition>(entity =>
         {
-            entity.HasKey(e => e.Id);
-
-            entity.Property(e => e.Name)
-                .IsRequired();
-
-            entity.HasOne(e => e.Site)
-                .WithMany(s => s.Equipment)
-                .HasForeignKey(e => e.SiteId)
-                .OnDelete(DeleteBehavior.Restrict);
-
-            entity.HasIndex(e => e.SiteId);
+            entity.HasKey(role => role.Code);
+            entity.Property(role => role.Code).HasMaxLength(40).IsRequired();
+            entity.Property(role => role.Name).HasMaxLength(80).IsRequired();
+            entity.HasData(
+                new CompanyRoleDefinition { Code = CompanyRoleCodes.Owner, Name = "Owner" },
+                new CompanyRoleDefinition { Code = CompanyRoleCodes.Admin, Name = "Admin" });
         });
 
-        // Task configuration
-        modelBuilder.Entity<WorkTask>(entity =>
+        modelBuilder.Entity<CompanyMembershipRole>(entity =>
         {
-            entity.HasKey(t => t.Id);
+            entity.HasKey(role => role.Id);
 
-            entity.Property(t => t.Title)
+            entity.Property(role => role.CompanyRoleCode)
+                .HasMaxLength(40)
                 .IsRequired();
 
-            entity.Property(t => t.WorkerId)
+            entity.Property(role => role.AssignedAtUtc)
+                .HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
                 .IsRequired();
 
-            entity.HasOne(t => t.Site)
-                .WithMany(s => s.Tasks)
-                .HasForeignKey(t => t.SiteId)
+            entity.HasOne<Company>()
+                .WithMany()
+                .HasForeignKey(role => role.CompanyId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            entity.HasOne(t => t.Worker)
-                .WithMany(w => w.Tasks)
-                .HasForeignKey(t => t.WorkerId)
+            entity.HasOne(role => role.Membership)
+                .WithMany(membership => membership.Roles)
+                .HasForeignKey(role => new { role.CompanyId, role.CompanyMembershipId })
+                .HasPrincipalKey(membership => new { membership.CompanyId, membership.Id })
                 .OnDelete(DeleteBehavior.Restrict);
 
-            entity.HasIndex(t => t.SiteId);
-            entity.HasIndex(t => t.WorkerId);
+            entity.HasOne(role => role.Role)
+                .WithMany(definition => definition.MembershipRoles)
+                .HasForeignKey(role => role.CompanyRoleCode)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(role => role.AssignedByUser)
+                .WithMany()
+                .HasForeignKey(role => role.AssignedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(role => new { role.CompanyMembershipId, role.CompanyRoleCode }).IsUnique();
+            entity.HasIndex(role => new { role.CompanyId, role.CompanyMembershipId });
         });
 
-        // Notification configuration
-        modelBuilder.Entity<Notification>(entity =>
+        modelBuilder.Entity<Permission>(entity =>
         {
-            entity.HasKey(n => n.Id);
-
-            entity.Property(n => n.Message)
+            entity.HasKey(permission => permission.Id);
+            entity.HasAlternateKey(permission => new { permission.Id, permission.Scope });
+            entity.Property(permission => permission.Code).HasMaxLength(100).IsRequired();
+            entity.Property(permission => permission.Description).HasMaxLength(250);
+            entity.Property(permission => permission.Scope)
+                .HasConversion<string>()
+                .HasMaxLength(20)
                 .IsRequired();
 
-            entity.HasOne(n => n.Site)
-                .WithMany(s => s.Notifications)
-                .HasForeignKey(n => n.SiteId)
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_Permissions_Scope",
+                "\"Scope\" IN ('Company', 'Project')"));
+
+            entity.HasIndex(permission => permission.Code).IsUnique();
+
+            entity.HasData(
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA01"), Code = CompanyPermissionCodes.Read, Description = "Read company information.", Scope = PermissionScope.Company },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA02"), Code = CompanyPermissionCodes.Update, Description = "Update company information.", Scope = PermissionScope.Company },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA03"), Code = CompanyPermissionCodes.MembersRead, Description = "Read company memberships.", Scope = PermissionScope.Company },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA04"), Code = CompanyPermissionCodes.MembersInviteOrdinary, Description = "Invite ordinary company members.", Scope = PermissionScope.Company },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA05"), Code = CompanyPermissionCodes.MembersManageOrdinary, Description = "Manage ordinary company memberships.", Scope = PermissionScope.Company },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA06"), Code = CompanyPermissionCodes.MembersManageAdmin, Description = "Grant or remove the Admin role; Owner only.", Scope = PermissionScope.Company },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA07"), Code = CompanyPermissionCodes.ProjectsCreateManage, Description = "Create and manage company projects.", Scope = PermissionScope.Company },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA08"), Code = ProjectPermissionCodes.Read, Description = "Read project information.", Scope = PermissionScope.Project },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA09"), Code = ProjectPermissionCodes.Update, Description = "Update project information.", Scope = PermissionScope.Project },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0A"), Code = ProjectPermissionCodes.MembersRead, Description = "Read project memberships.", Scope = PermissionScope.Project },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0B"), Code = ProjectPermissionCodes.MembersManageBasic, Description = "Manage basic project memberships.", Scope = PermissionScope.Project },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0C"), Code = ProjectPermissionCodes.TasksManage, Description = "Manage project tasks.", Scope = PermissionScope.Project },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0D"), Code = ProjectPermissionCodes.InventoryManage, Description = "Manage project inventory.", Scope = PermissionScope.Project },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0E"), Code = ProjectPermissionCodes.EquipmentManage, Description = "Manage project equipment.", Scope = PermissionScope.Project },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0F"), Code = ProjectPermissionCodes.NotificationsRead, Description = "Read project notifications.", Scope = PermissionScope.Project });
+        });
+
+        modelBuilder.Entity<CompanyRolePermission>(entity =>
+        {
+            entity.HasKey(rolePermission => new { rolePermission.CompanyRoleCode, rolePermission.PermissionId });
+
+            entity.Property(rolePermission => rolePermission.CompanyRoleCode)
+                .HasMaxLength(40)
+                .IsRequired();
+
+            entity.Property(rolePermission => rolePermission.Scope)
+                .HasConversion<string>()
+                .HasMaxLength(20)
+                .HasDefaultValue(PermissionScope.Company)
+                .IsRequired();
+
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_CompanyRolePermissions_Scope",
+                "\"Scope\" = 'Company'"));
+
+            entity.HasOne(rolePermission => rolePermission.Role)
+                .WithMany(role => role.Permissions)
+                .HasForeignKey(rolePermission => rolePermission.CompanyRoleCode)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            entity.HasIndex(n => n.SiteId);
+            entity.HasOne(rolePermission => rolePermission.Permission)
+                .WithMany(permission => permission.CompanyRoles)
+                .HasForeignKey(rolePermission => new { rolePermission.PermissionId, rolePermission.Scope })
+                .HasPrincipalKey(permission => new { permission.Id, permission.Scope })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(rolePermission => new { rolePermission.PermissionId, rolePermission.Scope });
+
+            entity.HasData(
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Owner, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA01"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Owner, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA02"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Owner, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA03"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Owner, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA04"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Owner, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA05"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Owner, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA06"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Owner, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA07"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Admin, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA01"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Admin, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA02"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Admin, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA03"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Admin, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA04"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Admin, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA05"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Admin, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA07"), Scope = PermissionScope.Company });
         });
+
+        modelBuilder.Entity<Project>(entity =>
+        {
+            entity.HasKey(project => project.Id);
+            entity.HasAlternateKey(project => new { project.CompanyId, project.Id });
+
+            entity.Property(project => project.Code)
+                .IsRequired()
+                .HasMaxLength(40);
+            entity.Property(project => project.Name)
+                .IsRequired()
+                .HasMaxLength(150);
+            entity.Property(project => project.Location).HasMaxLength(250);
+            entity.Property(project => project.Description).HasMaxLength(500);
+            entity.Property(project => project.Status)
+                .HasConversion<string>()
+                .HasMaxLength(20)
+                .HasDefaultValue(ProjectStatus.Active)
+                .IsRequired();
+            entity.Property(project => project.AccessMode)
+                .HasConversion<string>()
+                .HasMaxLength(30)
+                .HasDefaultValue(ProjectAccessMode.AssignedMembers)
+                .IsRequired();
+            entity.Property(project => project.CurrencyCode)
+                .IsRequired()
+                .HasMaxLength(3)
+                .HasDefaultValue("ETB");
+            entity.Property(project => project.TimeZone)
+                .IsRequired()
+                .HasMaxLength(100)
+                .HasDefaultValue("Africa/Addis_Ababa");
+            entity.Property(project => project.CreatedAtUtc)
+                .HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .IsRequired();
+
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_Projects_Status",
+                    "\"Status\" IN ('Active', 'Paused', 'Completed', 'Archived')");
+                table.HasCheckConstraint(
+                    "CK_Projects_AccessMode",
+                    "\"AccessMode\" IN ('AssignedMembers', 'CompanyMembers')");
+                table.HasCheckConstraint(
+                    "CK_Projects_CurrencyCode",
+                    "\"CurrencyCode\" ~ '^[A-Z]{3}$'");
+            });
+
+            entity.HasOne(project => project.Company)
+                .WithMany(company => company.Projects)
+                .HasForeignKey(project => project.CompanyId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(project => project.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(project => project.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(project => new { project.CompanyId, project.Code }).IsUnique();
+        });
+
+        modelBuilder.Entity<ProjectRoleDefinition>(entity =>
+        {
+            entity.HasKey(role => role.Code);
+            entity.Property(role => role.Code).HasMaxLength(40).IsRequired();
+            entity.Property(role => role.Name).HasMaxLength(80).IsRequired();
+            entity.HasData(
+                new ProjectRoleDefinition { Code = ProjectRoleCodes.ProjectMember, Name = "Project Member" },
+                new ProjectRoleDefinition { Code = ProjectRoleCodes.ProjectManager, Name = "Project Manager" },
+                new ProjectRoleDefinition { Code = ProjectRoleCodes.Worker, Name = "Worker" });
+        });
+
+        modelBuilder.Entity<ProjectMembership>(entity =>
+        {
+            entity.HasKey(membership => membership.Id);
+            entity.Property(membership => membership.ProjectRoleCode)
+                .HasMaxLength(40)
+                .IsRequired();
+            entity.Property(membership => membership.AssignedAtUtc)
+                .HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .IsRequired();
+
+            entity.HasOne(membership => membership.Project)
+                .WithMany(project => project.Memberships)
+                .HasForeignKey(membership => new { membership.CompanyId, membership.ProjectId })
+                .HasPrincipalKey(project => new { project.CompanyId, project.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(membership => membership.CompanyMembership)
+                .WithMany(companyMembership => companyMembership.ProjectMemberships)
+                .HasForeignKey(membership => new { membership.CompanyId, membership.CompanyMembershipId })
+                .HasPrincipalKey(companyMembership => new { companyMembership.CompanyId, companyMembership.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(membership => membership.Role)
+                .WithMany(role => role.Memberships)
+                .HasForeignKey(membership => membership.ProjectRoleCode)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(membership => membership.AssignedByUser)
+                .WithMany()
+                .HasForeignKey(membership => membership.AssignedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(membership => new { membership.ProjectId, membership.CompanyMembershipId }).IsUnique();
+            entity.HasIndex(membership => new { membership.CompanyId, membership.ProjectId });
+            entity.HasIndex(membership => new { membership.CompanyId, membership.CompanyMembershipId });
+            entity.HasIndex(membership => membership.ProjectRoleCode);
+            entity.HasIndex(membership => membership.AssignedByUserId);
+        });
+
+        modelBuilder.Entity<ProjectRolePermission>(entity =>
+        {
+            entity.HasKey(rolePermission => new { rolePermission.ProjectRoleCode, rolePermission.PermissionId });
+            entity.Property(rolePermission => rolePermission.ProjectRoleCode)
+                .HasMaxLength(40)
+                .IsRequired();
+            entity.Property(rolePermission => rolePermission.Scope)
+                .HasConversion<string>()
+                .HasMaxLength(20)
+                .IsRequired();
+
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_ProjectRolePermissions_Scope",
+                "\"Scope\" = 'Project'"));
+
+            entity.HasOne(rolePermission => rolePermission.Role)
+                .WithMany(role => role.Permissions)
+                .HasForeignKey(rolePermission => rolePermission.ProjectRoleCode)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(rolePermission => rolePermission.Permission)
+                .WithMany()
+                .HasForeignKey(rolePermission => new { rolePermission.PermissionId, rolePermission.Scope })
+                .HasPrincipalKey(permission => new { permission.Id, permission.Scope })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(rolePermission => new { rolePermission.PermissionId, rolePermission.Scope });
+
+            entity.HasData(
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectMember, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA08"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectMember, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0A"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectMember, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0F"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA08"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA09"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0A"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0B"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0C"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0D"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0E"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0F"), Scope = PermissionScope.Project });
+        });
+
     }
 }

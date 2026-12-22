@@ -195,11 +195,33 @@
     .cards b { font-size:24px; }
     .card { padding:15px; border-radius:10px; }
     form > input,form > select { flex:1 1 135px; }
+  .app { display:none !important; }
+  #auth-panel label { display:block; margin:12px 0; }
+  #auth-panel input { display:block; width:100%; box-sizing:border-box; margin-top:5px; padding:10px; }
   }
 
 </style>
 </head>
 <body>
+<section id="auth-panel" class="card" style="max-width:460px;margin:8vh auto;padding:24px">
+  <h1>Construction Management Platform</h1>
+  <p id="auth-message" class="muted">Sign in or create an account.</p>
+  <button id="logout-button" type="button" hidden>Sign out</button>
+  <form id="login-form">
+    <h2>Sign in</h2>
+    <label>Email <input name="email" type="email" autocomplete="username" required maxlength="256"></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Sign in</button>
+  </form>
+  <hr>
+  <form id="register-form">
+    <h2>Create account</h2>
+    <label>Name <input name="displayName" autocomplete="name" required maxlength="150"></label>
+    <label>Email <input name="email" type="email" autocomplete="email" required maxlength="256"></label>
+    <label>Password <input name="password" type="password" autocomplete="new-password" required minlength="12"></label>
+    <button type="submit">Register</button>
+  </form>
+</section>
 <div class="app">
 <nav id="nav"><h1>Site Manager</h1><div class="nav-sub">CONSTRUCTION OPERATIONS</div></nav>
 <main>
@@ -465,9 +487,89 @@ $('#refresh').value = String(cfg.refresh);
 $('#theme').onchange = e => { cfg.theme = e.target.value; applyCfg(); };
 $('#refresh').onchange = e => { cfg.refresh = +e.target.value; applyCfg(); };
 
-applyCfg();
-show(views.some(v => v[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard');
-load(true);
+let csrfToken;
+let csrfHeaderName;
+async function refreshCsrf() {
+  csrfToken = undefined;
+  csrfHeaderName = undefined;
+  const response = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+  if (!response.ok) throw new Error('Could not start a secure session.');
+  const result = await response.json();
+  if (typeof result.requestToken !== 'string' || !result.requestToken ||
+      typeof result.headerName !== 'string' || !result.headerName) {
+    throw new Error('Could not start a secure session.');
+  }
+  csrfToken = result.requestToken;
+  csrfHeaderName = result.headerName;
+}
+async function authPost(path, body) {
+  if (!csrfToken) await refreshCsrf();
+  const response = await fetch(path, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', [csrfHeaderName]: csrfToken },
+    body: JSON.stringify(body)
+  });
+  if (response.status === 400 || response.status === 503) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.error || result.errors?.request?.[0] || result.errors?.password?.[0] || 'Request failed.');
+  }
+  return response;
+}
+$('#login-form').addEventListener('submit', async event => {
+  event.preventDefault(); const data = Object.fromEntries(new FormData(event.currentTarget));
+  try {
+    const response = await authPost('/api/v1/auth/login', data);
+    if (!response.ok) {
+      $('#logout-button').hidden = true;
+      $('#auth-message').textContent = 'Email or password is invalid, email is unconfirmed, or the account is unavailable.';
+      return;
+    }
+    await refreshCsrf();
+    $('#logout-button').hidden = false;
+    $('#auth-message').textContent = 'Signed in. Tenant-scoped application screens are not part of this phase.';
+  } catch (error) {
+    $('#logout-button').hidden = true;
+    $('#auth-message').textContent = error.message || 'Could not complete secure sign-in. Reload and try again.';
+  }
+});
+$('#logout-button').addEventListener('click', async () => {
+  try {
+    const response = await authPost('/api/v1/auth/logout', {});
+    if (!response.ok) throw new Error('Sign-out could not be completed.');
+    $('#logout-button').hidden = true;
+    try {
+      await refreshCsrf();
+      $('#auth-message').textContent = 'Signed out.';
+    } catch {
+      $('#auth-message').textContent = 'Sign-out completed, but a secure request token could not be refreshed. Reload before another action.';
+    }
+  }
+  catch (error) { $('#auth-message').textContent = error.message; }
+});
+$('#register-form').addEventListener('submit', async event => {
+  event.preventDefault(); const data = Object.fromEntries(new FormData(event.currentTarget));
+  try {
+    const response = await authPost('/api/v1/auth/register', data);
+    $('#auth-message').textContent = response.ok ? (await response.json()).message : 'Registration could not be completed.';
+  } catch (error) { $('#auth-message').textContent = error.message; }
+});
+async function startAuthentication() {
+  try {
+    const match = location.hash.match(/^#confirm-email\?(.+)$/);
+    if (match) {
+      const params = new URLSearchParams(match[1]);
+      history.replaceState(null, '', location.pathname);
+      await refreshCsrf();
+      const result = await authPost('/api/v1/auth/confirm-email', { userId: params.get('userId'), token: params.get('token') });
+      $('#auth-message').textContent = result.ok ? 'Email confirmed. You can now sign in.' : 'The confirmation request is invalid or expired.';
+      return;
+    }
+    const me = await fetch('/api/v1/auth/me', { credentials: 'same-origin' });
+    if (me.ok) { $('#auth-message').textContent = 'You are signed in. Tenant-scoped application screens are not part of this phase.'; $('#logout-button').hidden = false; }
+    await refreshCsrf();
+  } catch { $('#auth-message').textContent = 'Sign in or create an account.'; }
+}
+startAuthentication();
 </script>
 </body>
 </html>

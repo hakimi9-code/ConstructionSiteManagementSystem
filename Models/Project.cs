@@ -1,0 +1,143 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace ConstructionSite;
+
+public enum ProjectStatus
+{
+    Active,
+    Paused,
+    Completed,
+    Archived
+}
+
+public enum ProjectAccessMode
+{
+    AssignedMembers,
+    CompanyMembers
+}
+
+public static class ProjectRoleCodes
+{
+    public const string ProjectMember = "ProjectMember";
+    public const string ProjectManager = "ProjectManager";
+    public const string Worker = "Worker";
+}
+
+public static class ProjectPermissionCodes
+{
+    public const string Read = "project.read";
+    public const string Update = "project.update";
+    public const string MembersRead = "project.members.read";
+    public const string MembersManageBasic = "project.members.manage_basic";
+    public const string TasksManage = "project.tasks.manage";
+    public const string InventoryManage = "project.inventory.manage";
+    public const string EquipmentManage = "project.equipment.manage";
+    public const string NotificationsRead = "project.notifications.read";
+}
+
+public class Project
+{
+    private string currencyCode = "ETB";
+
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid CompanyId { get; set; }
+
+    [Required]
+    [MaxLength(40)]
+    public string Code { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(150)]
+    public string Name { get; set; } = string.Empty;
+
+    [MaxLength(250)]
+    public string? Location { get; set; }
+
+    [MaxLength(500)]
+    public string? Description { get; set; }
+
+    public ProjectStatus Status { get; set; } = ProjectStatus.Active;
+
+    public ProjectAccessMode AccessMode { get; set; } = ProjectAccessMode.AssignedMembers;
+
+    [Required]
+    [MaxLength(3)]
+    public string CurrencyCode
+    {
+        get => currencyCode;
+        set
+        {
+            var normalized = (value ?? string.Empty).Trim().ToUpperInvariant();
+            if (normalized.Length != 3 || normalized.Any(character => character is < 'A' or > 'Z'))
+                throw new ArgumentException("Currency code must contain exactly three ISO 4217 letters.", nameof(value));
+
+            currencyCode = normalized;
+        }
+    }
+
+    [Required]
+    [MaxLength(100)]
+    public string TimeZone { get; set; } = "Africa/Addis_Ababa";
+
+    public Guid? CreatedByUserId { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public Company Company { get; set; } = null!;
+
+    public AppUser? CreatedByUser { get; set; }
+
+    public ICollection<ProjectMembership> Memberships { get; set; } = new List<ProjectMembership>();
+}
+
+public class ProjectRoleDefinition
+{
+    public string Code { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public ICollection<ProjectMembership> Memberships { get; set; } = new List<ProjectMembership>();
+
+    public ICollection<ProjectRolePermission> Permissions { get; set; } = new List<ProjectRolePermission>();
+}
+
+public class ProjectMembership
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid CompanyId { get; set; }
+
+    public Guid ProjectId { get; set; }
+
+    public Guid CompanyMembershipId { get; set; }
+
+    public string ProjectRoleCode { get; set; } = string.Empty;
+
+    public DateTime AssignedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public Guid? AssignedByUserId { get; set; }
+
+    public Project Project { get; set; } = null!;
+
+    public CompanyMembership CompanyMembership { get; set; } = null!;
+
+    public ProjectRoleDefinition Role { get; set; } = null!;
+
+    public AppUser? AssignedByUser { get; set; }
+}
+
+public class ProjectRolePermission
+{
+    public string ProjectRoleCode { get; set; } = string.Empty;
+
+    public Guid PermissionId { get; set; }
+
+    // This discriminator participates in a composite FK and is constrained
+    // to Project, preventing a project role from referencing company scope.
+    public PermissionScope Scope { get; set; } = PermissionScope.Project;
+
+    public ProjectRoleDefinition Role { get; set; } = null!;
+
+    public Permission Permission { get; set; } = null!;
+}
