@@ -53,11 +53,9 @@ public sealed class CompanyProfileUpdateTests
     public async Task Member_without_company_update_permission_is_hidden()
     {
         using var factory = await CreateFactoryAsync();
-        const string roleCode = "ProfileNoUpdate";
-        await AddRoleAsync(factory, roleCode);
         using var client = await AuthenticatedClientAsync(factory, "profile-no-update@example.test");
         var user = await factory.GetUser("profile-no-update@example.test");
-        var companyId = await SeedCompanyAsync(factory, user.Id, CompanyMembershipStatus.Active, roleCode);
+        var companyId = await SeedCompanyAsync(factory, user.Id, CompanyMembershipStatus.Active, CompanyRoleCodes.Member);
         var response = await PutAsync(client, companyId, new { name = "No", contactEmail = "no@example.test", concurrencyToken = 1 });
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -269,11 +267,4 @@ public sealed class CompanyProfileUpdateTests
         return companyId;
     }
 
-    private static async Task AddRoleAsync(AuthFactory factory, string roleCode)
-    {
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        db.CompanyRoleDefinitions.Add(new CompanyRoleDefinition { Code = roleCode, Name = roleCode });
-        await db.SaveChangesAsync();
-    }
 }

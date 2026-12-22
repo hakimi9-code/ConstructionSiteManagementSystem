@@ -60,3 +60,7 @@ public sealed record CompanyMemberResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LoginEmail,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CompanyMembershipStatus? MembershipStatus,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? JoinedAtUtc);
+
+public sealed record CreateCompanyInvitationRequest(string? Email);
+
+public sealed record CompanyInvitationResponse(Guid Id, string Email, DateTime ExpiresAtUtc);

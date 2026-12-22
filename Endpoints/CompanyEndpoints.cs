@@ -35,6 +35,11 @@ public static class CompanyEndpoints
             .RequireAuthorization()
             .MapPost("", CreateAsync)
             .AddEndpointFilter<AntiforgeryEndpointFilter>();
+
+        routes.MapGroup("/api/v1/companies")
+            .RequireAuthorization()
+            .MapPost("/{companyId}/invitations", CreateInvitationAsync)
+            .AddEndpointFilter<AntiforgeryEndpointFilter>();
         return routes;
     }
 
@@ -200,6 +205,39 @@ public static class CompanyEndpoints
             _ => Results.Problem(
                 title: "Company creation failed",
                 detail: "The company could not be created. Retry with the same Idempotency-Key.",
+                statusCode: StatusCodes.Status500InternalServerError)
+        };
+    }
+
+    private static async Task<IResult> CreateInvitationAsync(
+        string companyId,
+        CreateCompanyInvitationRequest request,
+        HttpContext context,
+        ICompanyInvitationService invitations,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(companyId, out var parsedCompanyId)) return Results.NotFound();
+        var userIdText = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userIdText, out var userId)) return Results.Unauthorized();
+
+        var result = await invitations.CreateAsync(userId, parsedCompanyId, request.Email, cancellationToken);
+        return result.Outcome switch
+        {
+            CompanyInvitationCreationOutcome.Created => Results.Json(result.Invitation, statusCode: StatusCodes.Status201Created),
+            CompanyInvitationCreationOutcome.InvalidEmail => Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["Email"] = ["Enter a valid email address no longer than 256 characters."]
+            }),
+            CompanyInvitationCreationOutcome.NotFound => Results.NotFound(),
+            CompanyInvitationCreationOutcome.ActiveMember => Results.Conflict(new { message = "An active member already uses this email address." }),
+            CompanyInvitationCreationOutcome.PendingInvitation => Results.Conflict(new { message = "A pending invitation already exists for this email address." }),
+            CompanyInvitationCreationOutcome.DeliveryFailed => Results.Problem(
+                title: "Invitation delivery failed",
+                detail: "The invitation could not be sent. No invitation was created.",
+                statusCode: StatusCodes.Status503ServiceUnavailable),
+            _ => Results.Problem(
+                title: "Invitation creation failed",
+                detail: "The invitation could not be created.",
                 statusCode: StatusCodes.Status500InternalServerError)
         };
     }

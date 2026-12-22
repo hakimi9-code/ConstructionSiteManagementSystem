@@ -242,9 +242,11 @@ public sealed class AuthFlowTests
             "company.read", "company.update", "company.members.read", "company.members.invite_ordinary",
             "company.members.manage_ordinary", "company.projects.create_manage"
         };
-        Assert.Equal(13, mappings.Count);
+        var member = new HashSet<string> { "company.read", "company.members.read" };
+        Assert.Equal(15, mappings.Count);
         Assert.Equal(owner, mappings.Where(mapping => mapping.Role == CompanyRoleCodes.Owner).Select(mapping => mapping.Permission).ToHashSet());
         Assert.Equal(admin, mappings.Where(mapping => mapping.Role == CompanyRoleCodes.Admin).Select(mapping => mapping.Permission).ToHashSet());
+        Assert.Equal(member, mappings.Where(mapping => mapping.Role == CompanyRoleCodes.Member).Select(mapping => mapping.Permission).ToHashSet());
         Assert.All(mappings, mapping => Assert.Equal("Company", mapping.Scope));
     }
 
@@ -371,6 +373,13 @@ public sealed class TestEmailSender : IIdentityEmailSender
         LastAttemptUrl = confirmationUrl;
         if (Fail) throw new InvalidOperationException("Test SMTP failed for sensitive-token-marker at " + confirmationUrl);
         ConfirmationUrl = confirmationUrl;
+        return Task.CompletedTask;
+    }
+
+    public Task SendInvitationAsync(string recipient, string companyName, string inviterName, DateTime expiresAtUtc, string invitationUrl, CancellationToken cancellationToken)
+    {
+        LastAttemptUrl = invitationUrl;
+        if (Fail) throw new InvalidOperationException("Test SMTP failed for invitation.");
         return Task.CompletedTask;
     }
 }

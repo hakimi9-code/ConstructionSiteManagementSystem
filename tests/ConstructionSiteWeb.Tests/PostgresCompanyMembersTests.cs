@@ -47,30 +47,21 @@ public sealed class PostgresCompanyMembersTests(PostgresCompanyFixture fixture)
     {
         await using var caller = await PostgresCompanyTestCase.CreateAsync(fixture);
         await using var member = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var roleCode = "DR" + Guid.NewGuid().ToString("N");
-        await AddDirectoryReaderRoleAsync(roleCode);
-        try
-        {
-            var companyId = await SeedCompanyAsync(caller.UserId,
-                new MemberSeed(caller.UserId, "Ordinary Caller", CompanyMembershipStatus.Active, [roleCode]),
-                new MemberSeed(member.UserId, "Directory Member", CompanyMembershipStatus.Active, [CompanyRoleCodes.Admin]));
+        var companyId = await SeedCompanyAsync(caller.UserId,
+            new MemberSeed(caller.UserId, "Ordinary Caller", CompanyMembershipStatus.Active, [CompanyRoleCodes.Member]),
+            new MemberSeed(member.UserId, "Directory Member", CompanyMembershipStatus.Active, [CompanyRoleCodes.Admin]));
 
-            var response = await caller.Client.GetAsync($"/api/v1/companies/{companyId:D}/members");
-            var page = await response.Content.ReadFromJsonAsync<JsonElement>();
-            var entry = Assert.Single(page.GetProperty("members").EnumerateArray(), item =>
-                item.GetProperty("displayName").GetString() == "Directory Member");
+        var response = await caller.Client.GetAsync($"/api/v1/companies/{companyId:D}/members");
+        var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var entry = Assert.Single(page.GetProperty("members").EnumerateArray(), item =>
+            item.GetProperty("displayName").GetString() == "Directory Member");
 
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.False(entry.TryGetProperty("loginEmail", out _));
-            Assert.False(entry.TryGetProperty("membershipStatus", out _));
-            Assert.False(entry.TryGetProperty("joinedAtUtc", out _));
-            Assert.DoesNotContain("password", page.GetRawText(), StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("securityStamp", page.GetRawText(), StringComparison.OrdinalIgnoreCase);
-        }
-        finally
-        {
-            await DeleteRoleAsync(roleCode);
-        }
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(entry.TryGetProperty("loginEmail", out _));
+        Assert.False(entry.TryGetProperty("membershipStatus", out _));
+        Assert.False(entry.TryGetProperty("joinedAtUtc", out _));
+        Assert.DoesNotContain("password", page.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("securityStamp", page.GetRawText(), StringComparison.OrdinalIgnoreCase);
     }
 
     [PostgresFact]
@@ -160,28 +151,6 @@ public sealed class PostgresCompanyMembersTests(PostgresCompanyFixture fixture)
         }
         await db.SaveChangesAsync();
         return companyId;
-    }
-
-    private async Task AddDirectoryReaderRoleAsync(string roleCode)
-    {
-        await using var db = fixture.CreateDbContext();
-        var permission = await db.Permissions.SingleAsync(item => item.Code == CompanyPermissionCodes.MembersRead);
-        db.CompanyRoleDefinitions.Add(new CompanyRoleDefinition { Code = roleCode, Name = "Directory reader" });
-        db.CompanyRolePermissions.Add(new CompanyRolePermission
-        {
-            CompanyRoleCode = roleCode,
-            PermissionId = permission.Id,
-            Scope = PermissionScope.Company
-        });
-        await db.SaveChangesAsync();
-    }
-
-    private async Task DeleteRoleAsync(string roleCode)
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.CompanyMembershipRoles.Where(item => item.CompanyRoleCode == roleCode).ExecuteDeleteAsync();
-        await db.CompanyRolePermissions.Where(item => item.CompanyRoleCode == roleCode).ExecuteDeleteAsync();
-        await db.CompanyRoleDefinitions.Where(item => item.Code == roleCode).ExecuteDeleteAsync();
     }
 
     private sealed record MemberSeed(Guid UserId, string DisplayName, CompanyMembershipStatus Status, string[] RoleCodes);

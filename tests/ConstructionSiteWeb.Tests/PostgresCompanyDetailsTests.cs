@@ -13,17 +13,20 @@ namespace ConstructionSiteWeb.Tests;
 public sealed class PostgresCompanyDetailsTests(PostgresCompanyFixture fixture)
 {
     [PostgresFact]
-    public async Task PostgreSql_owner_and_admin_can_read_only_their_company_details()
+    public async Task PostgreSql_owner_admin_and_member_can_read_only_their_company_details()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
         var ownerCompanyId = await SeedCompanyAsync(testCase.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Owner);
         var adminCompanyId = await SeedCompanyAsync(testCase.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Admin);
+        var memberCompanyId = await SeedCompanyAsync(testCase.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Member);
 
         var ownerResponse = await testCase.Client.GetAsync($"/api/v1/companies/{ownerCompanyId:D}");
         var adminResponse = await testCase.Client.GetAsync($"/api/v1/companies/{adminCompanyId:D}");
+        var memberResponse = await testCase.Client.GetAsync($"/api/v1/companies/{memberCompanyId:D}");
 
         Assert.Equal(HttpStatusCode.OK, ownerResponse.StatusCode);
         Assert.Equal(HttpStatusCode.OK, adminResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, memberResponse.StatusCode);
         var body = await ownerResponse.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(ownerCompanyId, body.GetProperty("id").GetGuid());
         Assert.Equal(CompanyRoleCodes.Owner,

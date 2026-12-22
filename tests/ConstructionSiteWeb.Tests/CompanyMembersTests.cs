@@ -58,13 +58,11 @@ public sealed class CompanyMembersTests
     public async Task Ordinary_member_sees_only_display_name_and_company_roles()
     {
         using var factory = await CreateFactoryAsync();
-        const string readerRole = "DirectoryReader";
-        await AddRoleAsync(factory, readerRole, CompanyPermissionCodes.MembersRead);
         var caller = await factory.CreateConfirmedUser("directory-ordinary@example.test");
         var other = await factory.CreateConfirmedUser("directory-private@example.test");
         await SetDisplayNameAsync(factory, other.Id, "Private Directory Member");
         var companyId = await SeedCompanyAsync(factory, caller.Id,
-            new MemberSeed(caller.Id, "Ordinary Caller", CompanyMembershipStatus.Active, [readerRole]),
+            new MemberSeed(caller.Id, "Ordinary Caller", CompanyMembershipStatus.Active, [CompanyRoleCodes.Member]),
             new MemberSeed(other.Id, "Private Directory Member", CompanyMembershipStatus.Active, [CompanyRoleCodes.Admin]));
         using var client = await AuthenticatedClientAsync(factory, caller.Email!);
 
@@ -272,21 +270,6 @@ public sealed class CompanyMembersTests
         }
         await db.SaveChangesAsync();
         return companyId;
-    }
-
-    private static async Task AddRoleAsync(AuthFactory factory, string roleCode, string permissionCode)
-    {
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var permission = await db.Permissions.SingleAsync(item => item.Code == permissionCode);
-        db.CompanyRoleDefinitions.Add(new CompanyRoleDefinition { Code = roleCode, Name = roleCode });
-        db.CompanyRolePermissions.Add(new CompanyRolePermission
-        {
-            CompanyRoleCode = roleCode,
-            PermissionId = permission.Id,
-            Scope = PermissionScope.Company
-        });
-        await db.SaveChangesAsync();
     }
 
     private static async Task AddRoleWithoutPermissionAsync(AuthFactory factory, string roleCode)

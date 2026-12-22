@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using ConstructionSite;
+using ConstructionSite.Auth;
 using ConstructionSite.Data;
 using ConstructionSite.Services;
 using Microsoft.AspNetCore.Identity;
@@ -19,6 +20,15 @@ namespace ConstructionSiteWeb.Tests;
 public sealed class PostgresFactAttribute : FactAttribute
 {
     public PostgresFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(PostgresCompanyFixture.ConnectionEnvironmentVariable)))
+            Skip = $"{PostgresCompanyFixture.ConnectionEnvironmentVariable} is not configured.";
+    }
+}
+
+public sealed class PostgresTheoryAttribute : TheoryAttribute
+{
+    public PostgresTheoryAttribute()
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(PostgresCompanyFixture.ConnectionEnvironmentVariable)))
             Skip = $"{PostgresCompanyFixture.ConnectionEnvironmentVariable} is not configured.";
@@ -78,11 +88,11 @@ public sealed class PostgresCompanyFixture : IAsyncLifetime
         return new ApplicationDbContext(options);
     }
 
-    public PostgresCompanyWebApplicationFactory CreateFactory(ICompanyIdSlugCandidateGenerator? generator = null)
+    public PostgresCompanyWebApplicationFactory CreateFactory(ICompanyIdSlugCandidateGenerator? generator = null, IIdentityEmailSender? emailSender = null)
     {
         if (!IsConfigured || _connectionString is null)
             throw new InvalidOperationException("The dedicated PostgreSQL integration database is not configured.");
-        return new PostgresCompanyWebApplicationFactory(_connectionString, generator);
+        return new PostgresCompanyWebApplicationFactory(_connectionString, generator, emailSender);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -90,7 +100,8 @@ public sealed class PostgresCompanyFixture : IAsyncLifetime
 
 public sealed class PostgresCompanyWebApplicationFactory(
     string testConnectionString,
-    ICompanyIdSlugCandidateGenerator? generator = null) : WebApplicationFactory<Program>
+    ICompanyIdSlugCandidateGenerator? generator = null,
+    IIdentityEmailSender? emailSender = null) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -98,14 +109,21 @@ public sealed class PostgresCompanyWebApplicationFactory(
         builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
             new Dictionary<string, string?>
             {
-                ["ConnectionStrings:DefaultConnection"] = testConnectionString
+                ["ConnectionStrings:DefaultConnection"] = testConnectionString,
+                ["Email:ConfirmationLink:PublicOrigin"] = "http://localhost"
             }));
-        if (generator is null) return;
-
         builder.ConfigureTestServices(services =>
         {
-            services.RemoveAll<ICompanyIdSlugCandidateGenerator>();
-            services.AddSingleton<ICompanyIdSlugCandidateGenerator>(generator);
+            if (generator is not null)
+            {
+                services.RemoveAll<ICompanyIdSlugCandidateGenerator>();
+                services.AddSingleton<ICompanyIdSlugCandidateGenerator>(generator);
+            }
+            if (emailSender is not null)
+            {
+                services.RemoveAll<IIdentityEmailSender>();
+                services.AddSingleton(emailSender);
+            }
         });
     }
 }
@@ -129,28 +147,34 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
     private readonly PostgresCompanyFixture _fixture;
     private readonly PostgresCompanyWebApplicationFactory _factory;
     private readonly List<HttpClient> _clients = [];
+    private readonly List<Guid> _additionalUserIds = [];
 
     private PostgresCompanyTestCase(
         PostgresCompanyFixture fixture,
         PostgresCompanyWebApplicationFactory factory,
         Guid userId,
-        string email)
+        string email,
+        IIdentityEmailSender emailSender)
     {
         _fixture = fixture;
         _factory = factory;
         UserId = userId;
         Email = email;
+        EmailSender = emailSender;
     }
 
     public Guid UserId { get; }
     public string Email { get; }
+    public IIdentityEmailSender EmailSender { get; }
     public HttpClient Client { get; private set; } = null!;
 
     public static async Task<PostgresCompanyTestCase> CreateAsync(
         PostgresCompanyFixture fixture,
-        ICompanyIdSlugCandidateGenerator? generator = null)
+        ICompanyIdSlugCandidateGenerator? generator = null,
+        IIdentityEmailSender? emailSender = null)
     {
-        var factory = fixture.CreateFactory(generator);
+        var recordingSender = emailSender ?? new RecordingCompanyInvitationEmailSender();
+        var factory = fixture.CreateFactory(generator, recordingSender);
         Guid? createdUserId = null;
         try
         {
@@ -175,7 +199,7 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
                 createdUserId = user.Id;
             }
 
-            var testCase = new PostgresCompanyTestCase(fixture, factory, user.Id, email);
+            var testCase = new PostgresCompanyTestCase(fixture, factory, user.Id, email, recordingSender);
             await testCase.CreateAuthenticatedClientAsync();
             return testCase;
         }
@@ -218,6 +242,8 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
         }
     }
 
+    public HttpClient CreateAnonymousClient() => _factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+
     public async Task<HttpResponseMessage> CreateCompanyAsync(
         HttpClient client,
         string key,
@@ -231,6 +257,57 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
         request.Headers.Add("X-CSRF-TOKEN", csrf);
         request.Headers.Add("Idempotency-Key", key);
         return await client.SendAsync(request);
+    }
+
+    public async Task<HttpResponseMessage> CreateInvitationAsync(string companyId, object payload, HttpClient? client = null)
+    {
+        client ??= Client;
+        var csrf = await GetCsrfAsync(client);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/companies/{companyId}/invitations")
+        {
+            Content = JsonContent.Create(payload)
+        };
+        request.Headers.Add("X-CSRF-TOKEN", csrf);
+        return await client.SendAsync(request);
+    }
+
+    public async Task<(Guid UserId, string Email, HttpClient Client)> CreateAdditionalUserAsync(string? email = null)
+    {
+        email ??= $"company-invitee-{Guid.NewGuid():N}@example.test";
+        AppUser user;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            user = new AppUser
+            {
+                Id = Guid.NewGuid(), UserName = email, Email = email, EmailConfirmed = true,
+                Status = AppUserStatus.Active, DisplayName = "Invitation Test User",
+                CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow
+            };
+            var result = await users.CreateAsync(user, "StrongPass123");
+            if (!result.Succeeded) throw new InvalidOperationException("Could not create an invitation test user.");
+        }
+        _additionalUserIds.Add(user.Id);
+        return (user.Id, email, await CreateAuthenticatedClientAsyncFor(email));
+    }
+
+    private async Task<HttpClient> CreateAuthenticatedClientAsyncFor(string email)
+    {
+        var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+        var csrf = await GetCsrfAsync(client);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
+        {
+            Content = JsonContent.Create(new { email, password = "StrongPass123" })
+        };
+        request.Headers.Add("X-CSRF-TOKEN", csrf);
+        var response = await client.SendAsync(request);
+        if (response.StatusCode != System.Net.HttpStatusCode.NoContent)
+        {
+            client.Dispose();
+            throw new InvalidOperationException("Could not authenticate the invitation test user.");
+        }
+        _clients.Add(client);
+        return client;
     }
 
     public async ValueTask DisposeAsync()
@@ -250,6 +327,9 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
         await db.CompanyCreationIdempotencyRecords
             .Where(record => record.UserId == UserId || companyIds.Contains(record.CompanyId))
             .ExecuteDeleteAsync();
+        await db.CompanyInvitations
+            .Where(invitation => companyIds.Contains(invitation.CompanyId) || invitation.InvitedByUserId == UserId)
+            .ExecuteDeleteAsync();
         await db.ProjectMemberships
             .Where(membership => membershipIds.Contains(membership.CompanyMembershipId))
             .ExecuteDeleteAsync();
@@ -264,6 +344,11 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
         using (var scope = _factory.Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            foreach (var id in _additionalUserIds)
+            {
+                var additional = await users.FindByIdAsync(id.ToString());
+                if (additional is not null) await users.DeleteAsync(additional);
+            }
             var user = await users.FindByIdAsync(UserId.ToString());
             if (user is not null) await users.DeleteAsync(user);
         }
@@ -279,5 +364,27 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
         response.EnsureSuccessStatusCode();
         using var body = await response.Content.ReadFromJsonAsync<JsonDocument>();
         return body!.RootElement.GetProperty("requestToken").GetString()!;
+    }
+}
+
+public sealed class RecordingCompanyInvitationEmailSender : IIdentityEmailSender
+{
+    public bool FailInvitationDelivery { get; set; }
+    public string? LastInvitationUrl { get; private set; }
+    public string? LastRecipient { get; private set; }
+    public int InvitationSendCount { get; private set; }
+    public TaskCompletionSource? InvitationEntered { get; set; }
+    public TaskCompletionSource? ContinueInvitation { get; set; }
+
+    public Task SendConfirmationAsync(string recipient, string confirmationUrl, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task SendInvitationAsync(string recipient, string companyName, string inviterName, DateTime expiresAtUtc, string invitationUrl, CancellationToken cancellationToken)
+    {
+        InvitationSendCount++;
+        LastRecipient = recipient;
+        LastInvitationUrl = invitationUrl;
+        if (FailInvitationDelivery) throw new InvalidOperationException("Controlled email delivery test failure.");
+        InvitationEntered?.TrySetResult();
+        return ContinueInvitation?.Task ?? Task.CompletedTask;
     }
 }

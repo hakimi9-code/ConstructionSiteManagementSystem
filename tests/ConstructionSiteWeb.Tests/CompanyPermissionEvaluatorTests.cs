@@ -22,6 +22,23 @@ public sealed class CompanyPermissionEvaluatorTests
     }
 
     [Fact]
+    public async Task Member_has_only_company_read_and_members_read_permissions()
+    {
+        using var factory = await CreateFactoryAsync();
+        var user = await factory.CreateConfirmedUser("member-permission@example.test");
+        var companyId = await SeedMembershipAsync(factory, user.Id, CompanyMembershipStatus.Active, CompanyRoleCodes.Member);
+
+        Assert.True(await CheckAsync(factory, user.Id, companyId, CompanyPermissionCodes.Read));
+        Assert.True(await CheckAsync(factory, user.Id, companyId, CompanyPermissionCodes.MembersRead));
+        Assert.False(await CheckAsync(factory, user.Id, companyId, CompanyPermissionCodes.Update));
+        Assert.False(await CheckAsync(factory, user.Id, companyId, CompanyPermissionCodes.MembersInviteOrdinary));
+        Assert.False(await CheckAsync(factory, user.Id, companyId, CompanyPermissionCodes.MembersManageOrdinary));
+        Assert.False(await CheckAsync(factory, user.Id, companyId, CompanyPermissionCodes.MembersManageAdmin));
+        Assert.False(await CheckAsync(factory, user.Id, companyId, CompanyPermissionCodes.ProjectsCreateManage));
+        Assert.False(await CheckAsync(factory, user.Id, companyId, ProjectPermissionCodes.Read));
+    }
+
+    [Fact]
     public async Task Missing_or_inactive_membership_is_denied()
     {
         using var factory = await CreateFactoryAsync();

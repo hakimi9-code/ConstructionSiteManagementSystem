@@ -26,6 +26,7 @@ public sealed class CompanyDetailsTests
     [Theory]
     [InlineData(CompanyRoleCodes.Owner)]
     [InlineData(CompanyRoleCodes.Admin)]
+    [InlineData(CompanyRoleCodes.Member)]
     public async Task Active_owner_or_admin_can_read_company_details(string roleCode)
     {
         using var factory = await CreateFactoryAsync();

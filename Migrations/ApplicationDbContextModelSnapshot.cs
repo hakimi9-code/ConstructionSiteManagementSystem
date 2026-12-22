@@ -215,6 +215,74 @@ namespace ConstructionSiteWeb.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ConstructionSite.CompanyInvitation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("AcceptedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("InvitedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NormalizedInviteeEmail")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Pending");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<short>("TokenHashVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1);
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvitedByUserId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CompanyInvitations_TokenHash");
+
+                    b.HasIndex("CompanyId", "NormalizedInviteeEmail")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CompanyInvitations_CompanyId_NormalizedInviteeEmail_Pending")
+                        .HasFilter("\"Status\" = 'Pending'");
+
+                    b.ToTable("CompanyInvitations", t =>
+                        {
+                            t.HasCheckConstraint("CK_CompanyInvitations_Status", "\"Status\" IN ('Pending', 'Accepted', 'Revoked', 'Expired')");
+
+                            t.HasCheckConstraint("CK_CompanyInvitations_TokenHashVersion", "\"TokenHashVersion\" = 1");
+
+                            t.HasCheckConstraint("CK_CompanyInvitations_TokenHash_Length", "octet_length(\"TokenHash\") = 32");
+                        });
+                });
+
             modelBuilder.Entity("ConstructionSite.CompanyMembership", b =>
                 {
                     b.Property<Guid>("Id")
@@ -321,6 +389,11 @@ namespace ConstructionSiteWeb.Migrations
                         {
                             Code = "Admin",
                             Name = "Admin"
+                        },
+                        new
+                        {
+                            Code = "Member",
+                            Name = "Member"
                         });
                 });
 
@@ -426,6 +499,18 @@ namespace ConstructionSiteWeb.Migrations
                         {
                             CompanyRoleCode = "Admin",
                             PermissionId = new Guid("96b46b90-5ae9-4fb5-8d12-1d6b8ef7aa07"),
+                            Scope = "Company"
+                        },
+                        new
+                        {
+                            CompanyRoleCode = "Member",
+                            PermissionId = new Guid("96b46b90-5ae9-4fb5-8d12-1d6b8ef7aa01"),
+                            Scope = "Company"
+                        },
+                        new
+                        {
+                            CompanyRoleCode = "Member",
+                            PermissionId = new Guid("96b46b90-5ae9-4fb5-8d12-1d6b8ef7aa03"),
                             Scope = "Company"
                         });
                 });
@@ -1014,6 +1099,25 @@ namespace ConstructionSiteWeb.Migrations
                     b.Navigation("Company");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ConstructionSite.CompanyInvitation", b =>
+                {
+                    b.HasOne("ConstructionSite.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ConstructionSite.AppUser", "InvitedByUser")
+                        .WithMany()
+                        .HasForeignKey("InvitedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Company");
+
+                    b.Navigation("InvitedByUser");
                 });
 
             modelBuilder.Entity("ConstructionSite.CompanyMembership", b =>

@@ -11,6 +11,7 @@ namespace ConstructionSite.Auth;
 public interface IIdentityEmailSender
 {
     Task SendConfirmationAsync(string recipient, string confirmationUrl, CancellationToken cancellationToken);
+    Task SendInvitationAsync(string recipient, string companyName, string inviterName, DateTime expiresAtUtc, string invitationUrl, CancellationToken cancellationToken);
 }
 
 public sealed class SmtpEmailOptions
@@ -31,6 +32,19 @@ public sealed class SmtpIdentityEmailSender(
     IHostEnvironment environment) : IIdentityEmailSender
 {
     public async Task SendConfirmationAsync(string recipient, string confirmationUrl, CancellationToken cancellationToken)
+        => await SendMessageAsync(recipient, "Confirm your email address",
+            $"<p>Confirm your email address to activate your account.</p><p><a href=\"{WebUtility.HtmlEncode(confirmationUrl)}\">Confirm email</a></p>", cancellationToken);
+
+    public async Task SendInvitationAsync(string recipient, string companyName, string inviterName, DateTime expiresAtUtc, string invitationUrl, CancellationToken cancellationToken)
+    {
+        var safeCompany = WebUtility.HtmlEncode(companyName);
+        var safeInviter = WebUtility.HtmlEncode(inviterName);
+        var safeExpiry = WebUtility.HtmlEncode(expiresAtUtc.ToString("yyyy-MM-dd 'UTC'", System.Globalization.CultureInfo.InvariantCulture));
+        await SendMessageAsync(recipient, "Company invitation",
+            $"<p>{safeInviter} invited you to join {safeCompany}.</p><p>This invitation expires on {safeExpiry}.</p><p>Sign in or create an account with this email address, then <a href=\"{WebUtility.HtmlEncode(invitationUrl)}\">accept the invitation</a>.</p>", cancellationToken);
+    }
+
+    private async Task SendMessageAsync(string recipient, string subject, string body, CancellationToken cancellationToken)
     {
         var settings = options.Value;
         if (string.IsNullOrWhiteSpace(settings.Host) || string.IsNullOrWhiteSpace(settings.FromAddress))
@@ -41,9 +55,9 @@ public sealed class SmtpIdentityEmailSender(
         using var message = new MailMessage
         {
             From = new MailAddress(settings.FromAddress, settings.FromName),
-            Subject = "Confirm your email address",
+            Subject = subject,
             IsBodyHtml = true,
-            Body = $"<p>Confirm your email address to activate your account.</p><p><a href=\"{WebUtility.HtmlEncode(confirmationUrl)}\">Confirm email</a></p>"
+            Body = body
         };
         message.To.Add(new MailAddress(recipient));
         using var client = new SmtpClient(settings.Host, settings.Port)

@@ -23,6 +23,22 @@ public sealed class PostgresCompanyPermissionEvaluatorTests(PostgresCompanyFixtu
     }
 
     [PostgresFact]
+    public async Task PostgreSql_member_has_exactly_read_and_members_read_permissions()
+    {
+        await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
+        var companyId = await SeedMembershipAsync(testCase.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Member);
+
+        Assert.True(await EvaluateAsync(testCase.UserId, companyId, CompanyPermissionCodes.Read));
+        Assert.True(await EvaluateAsync(testCase.UserId, companyId, CompanyPermissionCodes.MembersRead));
+        Assert.False(await EvaluateAsync(testCase.UserId, companyId, CompanyPermissionCodes.Update));
+        Assert.False(await EvaluateAsync(testCase.UserId, companyId, CompanyPermissionCodes.MembersInviteOrdinary));
+        Assert.False(await EvaluateAsync(testCase.UserId, companyId, CompanyPermissionCodes.MembersManageOrdinary));
+        Assert.False(await EvaluateAsync(testCase.UserId, companyId, CompanyPermissionCodes.MembersManageAdmin));
+        Assert.False(await EvaluateAsync(testCase.UserId, companyId, CompanyPermissionCodes.ProjectsCreateManage));
+        Assert.False(await EvaluateAsync(testCase.UserId, companyId, ProjectPermissionCodes.Read));
+    }
+
+    [PostgresFact]
     public async Task PostgreSql_denies_missing_inactive_roleless_unknown_and_project_scoped_access()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);

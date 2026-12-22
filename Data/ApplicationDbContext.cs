@@ -19,6 +19,7 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
     public DbSet<Site> Sites => Set<Site>();
     public DbSet<CompanyMembership> CompanyMemberships => Set<CompanyMembership>();
     public DbSet<CompanyCreationIdempotency> CompanyCreationIdempotencyRecords => Set<CompanyCreationIdempotency>();
+    public DbSet<CompanyInvitation> CompanyInvitations => Set<CompanyInvitation>();
     public DbSet<CompanyRoleDefinition> CompanyRoleDefinitions => Set<CompanyRoleDefinition>();
     public DbSet<CompanyMembershipRole> CompanyMembershipRoles => Set<CompanyMembershipRole>();
     public DbSet<Permission> Permissions => Set<Permission>();
@@ -169,6 +170,52 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
             entity.HasIndex(record => record.CompanyId);
         });
 
+        modelBuilder.Entity<CompanyInvitation>(entity =>
+        {
+            entity.HasKey(invitation => invitation.Id);
+            entity.Property(invitation => invitation.NormalizedInviteeEmail)
+                .IsRequired().HasMaxLength(256);
+            entity.Property(invitation => invitation.TokenHash)
+                .IsRequired().HasColumnType("bytea");
+            entity.Property(invitation => invitation.TokenHashVersion)
+                .IsRequired().HasDefaultValue((short)1);
+            entity.Property(invitation => invitation.Status)
+                .HasConversion<string>().HasMaxLength(20).IsRequired()
+                .HasDefaultValue(CompanyInvitationStatus.Pending);
+            entity.Property(invitation => invitation.CreatedAtUtc)
+                .HasColumnType("timestamp with time zone").IsRequired();
+            entity.Property(invitation => invitation.ExpiresAtUtc)
+                .HasColumnType("timestamp with time zone").IsRequired();
+            entity.Property(invitation => invitation.AcceptedAtUtc)
+                .HasColumnType("timestamp with time zone");
+            entity.Property(invitation => invitation.RevokedAtUtc)
+                .HasColumnType("timestamp with time zone");
+
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_CompanyInvitations_Status",
+                    "\"Status\" IN ('Pending', 'Accepted', 'Revoked', 'Expired')");
+                table.HasCheckConstraint("CK_CompanyInvitations_TokenHash_Length",
+                    "octet_length(\"TokenHash\") = 32");
+                table.HasCheckConstraint("CK_CompanyInvitations_TokenHashVersion",
+                    "\"TokenHashVersion\" = 1");
+            });
+
+            entity.HasOne(invitation => invitation.Company)
+                .WithMany().HasForeignKey(invitation => invitation.CompanyId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(invitation => invitation.InvitedByUser)
+                .WithMany().HasForeignKey(invitation => invitation.InvitedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(invitation => new { invitation.CompanyId, invitation.NormalizedInviteeEmail })
+                .IsUnique().HasDatabaseName("IX_CompanyInvitations_CompanyId_NormalizedInviteeEmail_Pending")
+                .HasFilter("\"Status\" = 'Pending'");
+            entity.HasIndex(invitation => invitation.TokenHash)
+                .IsUnique().HasDatabaseName("IX_CompanyInvitations_TokenHash");
+            entity.HasIndex(invitation => invitation.InvitedByUserId);
+        });
+
         // Site configuration
         modelBuilder.Entity<Site>(entity =>
         {
@@ -232,7 +279,8 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
             entity.Property(role => role.Name).HasMaxLength(80).IsRequired();
             entity.HasData(
                 new CompanyRoleDefinition { Code = CompanyRoleCodes.Owner, Name = "Owner" },
-                new CompanyRoleDefinition { Code = CompanyRoleCodes.Admin, Name = "Admin" });
+                new CompanyRoleDefinition { Code = CompanyRoleCodes.Admin, Name = "Admin" },
+                new CompanyRoleDefinition { Code = CompanyRoleCodes.Member, Name = "Member" });
         });
 
         modelBuilder.Entity<CompanyMembershipRole>(entity =>
@@ -352,7 +400,9 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
                 new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Admin, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA03"), Scope = PermissionScope.Company },
                 new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Admin, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA04"), Scope = PermissionScope.Company },
                 new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Admin, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA05"), Scope = PermissionScope.Company },
-                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Admin, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA07"), Scope = PermissionScope.Company });
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Admin, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA07"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Member, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA01"), Scope = PermissionScope.Company },
+                new CompanyRolePermission { CompanyRoleCode = CompanyRoleCodes.Member, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA03"), Scope = PermissionScope.Company });
         });
 
         modelBuilder.Entity<Project>(entity =>

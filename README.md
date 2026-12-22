@@ -58,3 +58,6 @@ This version intentionally keeps JSON storage and does not include login/roles, 
 
 ## Professional interface update
 The browser interface now uses a consistent sans-serif type system, dark operations sidebar, workspace header, refined metric cards, improved forms and tables, responsive spacing, and clear empty states. Existing API endpoints and EDP event behavior are retained.
+# Invitation acceptance production readiness
+
+Invitation acceptance currently performs the membership and invitation state changes in one PostgreSQL transaction. Before production rollout, add a transactional outbox for invitation and membership notifications, an audit subsystem, invitation revocation, company role management, and ownership transfer.
