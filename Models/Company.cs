@@ -31,6 +31,8 @@ public class Company
 
     public Guid CreatedByUserId { get; set; }
 
+    public long OwnerInvariantVersion { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public AppUser? CreatedByUser { get; set; }

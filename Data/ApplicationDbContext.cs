@@ -109,6 +109,10 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
                 .HasMaxLength(100)
                 .HasDefaultValue("Africa/Addis_Ababa");
 
+            entity.Property(c => c.OwnerInvariantVersion)
+                .IsRequired()
+                .HasDefaultValue(0L);
+
             // Npgsql maps a generated uint row-version token to PostgreSQL's
             // built-in xmin system column; no user-managed column is created.
             entity.Property<uint>("xmin")
