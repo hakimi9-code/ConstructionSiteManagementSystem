@@ -89,6 +89,46 @@ public class Project
     public AppUser? CreatedByUser { get; set; }
 
     public ICollection<ProjectMembership> Memberships { get; set; } = new List<ProjectMembership>();
+
+    public ICollection<ProjectTask> Tasks { get; set; } = new List<ProjectTask>();
+}
+
+public class ProjectTask
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid CompanyId { get; set; }
+
+    public Guid ProjectId { get; set; }
+
+    [Required]
+    [MaxLength(150)]
+    public string Title { get; set; } = string.Empty;
+
+    [MaxLength(2000)]
+    public string? Description { get; set; }
+
+    public Priority Priority { get; set; } = Priority.Medium;
+
+    public TaskStatus Status { get; set; } = TaskStatus.Pending;
+
+    public DateTime? DueAtUtc { get; set; }
+
+    public Guid? AssigneeCompanyMembershipId { get; set; }
+
+    public Guid CreatedByUserId { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime? CompletedAtUtc { get; set; }
+
+    public Project Project { get; set; } = null!;
+
+    public CompanyMembership? AssigneeCompanyMembership { get; set; }
+
+    public AppUser CreatedByUser { get; set; } = null!;
 }
 
 public class ProjectRoleDefinition

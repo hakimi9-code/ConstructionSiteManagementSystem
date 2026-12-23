@@ -380,6 +380,10 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
             .Where(invitation => companyIds.Contains(invitation.CompanyId) || _createdInvitationIds.Contains(invitation.Id))
             .ExecuteDeleteAsync();
         var projectIds = await db.Projects.Where(project => companyIds.Contains(project.CompanyId)).Select(project => project.Id).ToListAsync();
+        await db.ProjectTasks
+            .Where(task => companyIds.Contains(task.CompanyId) || projectIds.Contains(task.ProjectId) ||
+                           membershipIds.Contains(task.AssigneeCompanyMembershipId ?? Guid.Empty))
+            .ExecuteDeleteAsync();
         await db.ProjectMemberships
             .Where(membership => companyIds.Contains(membership.CompanyId) || membershipIds.Contains(membership.CompanyMembershipId) || projectIds.Contains(membership.ProjectId))
             .ExecuteDeleteAsync();

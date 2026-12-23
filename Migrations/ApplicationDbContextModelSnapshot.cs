@@ -907,6 +907,85 @@ namespace ConstructionSiteWeb.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ConstructionSite.ProjectTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssigneeCompanyMembershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime?>("DueAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Priority")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Pending");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("DueAtUtc");
+
+                    b.HasIndex("CompanyId", "AssigneeCompanyMembershipId");
+
+                    b.HasIndex("CompanyId", "ProjectId", "AssigneeCompanyMembershipId");
+
+                    b.HasIndex("CompanyId", "ProjectId", "Priority");
+
+                    b.HasIndex("CompanyId", "ProjectId", "Status");
+
+                    b.ToTable("ProjectTasks", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectTasks_Priority", "\"Priority\" IN ('Low', 'Medium', 'High')");
+
+                            t.HasCheckConstraint("CK_ProjectTasks_Status", "\"Status\" IN ('Pending', 'InProgress', 'Completed')");
+
+                            t.HasCheckConstraint("CK_ProjectTasks_CompletedAtUtc", "(\"Status\" = 'Completed' AND \"CompletedAtUtc\" IS NOT NULL) OR (\"Status\" <> 'Completed' AND \"CompletedAtUtc\" IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("ConstructionSite.Site", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1271,6 +1350,34 @@ namespace ConstructionSiteWeb.Migrations
                     b.Navigation("Role");
                 });
 
+            modelBuilder.Entity("ConstructionSite.ProjectTask", b =>
+                {
+                    b.HasOne("ConstructionSite.AppUser", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ConstructionSite.CompanyMembership", "AssigneeCompanyMembership")
+                        .WithMany()
+                        .HasForeignKey("CompanyId", "AssigneeCompanyMembershipId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ConstructionSite.Project", "Project")
+                        .WithMany("Tasks")
+                        .HasForeignKey("CompanyId", "ProjectId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AssigneeCompanyMembership");
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("ConstructionSite.Site", b =>
                 {
                     b.HasOne("ConstructionSite.Company", "Company")
@@ -1364,6 +1471,8 @@ namespace ConstructionSiteWeb.Migrations
             modelBuilder.Entity("ConstructionSite.Project", b =>
                 {
                     b.Navigation("Memberships");
+
+                    b.Navigation("Tasks");
                 });
 
             modelBuilder.Entity("ConstructionSite.ProjectRoleDefinition", b =>

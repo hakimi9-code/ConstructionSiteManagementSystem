@@ -25,6 +25,7 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
     public DbSet<Permission> Permissions => Set<Permission>();
     public DbSet<CompanyRolePermission> CompanyRolePermissions => Set<CompanyRolePermission>();
     public DbSet<Project> Projects => Set<Project>();
+    public DbSet<ProjectTask> ProjectTasks => Set<ProjectTask>();
     public DbSet<ProjectRoleDefinition> ProjectRoleDefinitions => Set<ProjectRoleDefinition>();
     public DbSet<ProjectMembership> ProjectMemberships => Set<ProjectMembership>();
     public DbSet<ProjectRolePermission> ProjectRolePermissions => Set<ProjectRolePermission>();
@@ -33,9 +34,8 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
     {
         base.OnModelCreating(modelBuilder);
 
-        // Operational data remains JSON-backed in this phase. Site has
-        // navigation properties to these CLR types, so ignore them explicitly
-        // to keep this migration limited to Identity tables.
+        // Legacy Site-level operational data remains JSON-backed and is excluded.
+        // ProjectTask is the distinct relational task model scoped to Projects.
         modelBuilder.Ignore<Worker>();
         modelBuilder.Ignore<Material>();
         modelBuilder.Ignore<Equipment>();
@@ -557,6 +557,47 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
                 new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0D"), Scope = PermissionScope.Project },
                 new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0E"), Scope = PermissionScope.Project },
                 new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0F"), Scope = PermissionScope.Project });
+        });
+
+        modelBuilder.Entity<ProjectTask>(entity =>
+        {
+            entity.HasKey(task => task.Id);
+            entity.Property(task => task.Title).HasMaxLength(150).IsRequired();
+            entity.Property(task => task.Description).HasMaxLength(2000);
+            entity.Property(task => task.Priority).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(task => task.Status).HasConversion<string>().HasMaxLength(20)
+                .HasDefaultValue(TaskStatus.Pending).IsRequired();
+            entity.Property(task => task.DueAtUtc).HasColumnType("timestamp with time zone");
+            entity.Property(task => task.CreatedAtUtc).HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
+            entity.Property(task => task.UpdatedAtUtc).HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
+            entity.Property(task => task.CompletedAtUtc).HasColumnType("timestamp with time zone");
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_ProjectTasks_Priority", "\"Priority\" IN ('Low', 'Medium', 'High')");
+                table.HasCheckConstraint("CK_ProjectTasks_Status", "\"Status\" IN ('Pending', 'InProgress', 'Completed')");
+                table.HasCheckConstraint("CK_ProjectTasks_CompletedAtUtc",
+                    "(\"Status\" = 'Completed' AND \"CompletedAtUtc\" IS NOT NULL) OR (\"Status\" <> 'Completed' AND \"CompletedAtUtc\" IS NULL)");
+            });
+            entity.HasOne(task => task.Project)
+                .WithMany(project => project.Tasks)
+                .HasForeignKey(task => new { task.CompanyId, task.ProjectId })
+                .HasPrincipalKey(project => new { project.CompanyId, project.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(task => task.AssigneeCompanyMembership)
+                .WithMany()
+                .HasForeignKey(task => new { task.CompanyId, task.AssigneeCompanyMembershipId })
+                .HasPrincipalKey(membership => new { membership.CompanyId, membership.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(task => task.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(task => task.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(task => new { task.CompanyId, task.ProjectId, task.Status });
+            entity.HasIndex(task => new { task.CompanyId, task.ProjectId, task.Priority });
+            entity.HasIndex(task => new { task.CompanyId, task.ProjectId, task.AssigneeCompanyMembershipId });
+            entity.HasIndex(task => task.DueAtUtc);
         });
 
     }
