@@ -745,6 +745,192 @@ namespace ConstructionSiteWeb.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ConstructionSite.ProjectMaterial", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ArchivedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasDefaultValue("ETB");
+
+                    b.Property<decimal>("CurrentQuantity")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<decimal>("MinimumQuantity")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasComputedColumnSql("lower(\"Name\")", true);
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SupplierContact")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("SupplierName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("UnitCode")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "ProjectId", "Category");
+
+                    b.HasIndex("CompanyId", "ProjectId", "NameKey")
+                        .IsUnique()
+                        .HasFilter("\"ArchivedAtUtc\" IS NULL");
+
+                    b.HasIndex("CompanyId", "ProjectId", "CurrentQuantity", "MinimumQuantity");
+
+                    b.ToTable("ProjectMaterials", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectMaterials_Currency", "\"CurrencyCode\" ~ '^[A-Z]{3}$'");
+
+                            t.HasCheckConstraint("CK_ProjectMaterials_Quantity", "\"CurrentQuantity\" >= 0 AND \"MinimumQuantity\" >= 0");
+
+                            t.HasCheckConstraint("CK_ProjectMaterials_UnitCost", "\"UnitCost\" IS NULL OR \"UnitCost\" >= 0");
+
+                            t.HasCheckConstraint("CK_ProjectMaterials_UnitCode", "\"UnitCode\" IN ('kg', 'g', 'ton', 'bag', 'piece', 'm3', 'm2', 'meter', 'liter', 'set', 'other')");
+                        });
+                });
+
+            modelBuilder.Entity("ConstructionSite.ProjectMaterialMovement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorCompanyMembershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid>("MaterialId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("QuantityChange")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<decimal>("ResultingBalance")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<long>("SequenceNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SupplierName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorCompanyMembershipId");
+
+                    b.HasIndex("CompanyId", "ActorCompanyMembershipId");
+
+                    b.HasIndex("CompanyId", "ProjectId", "MaterialId", "SequenceNumber")
+                        .IsUnique();
+
+                    b.HasIndex("CompanyId", "ProjectId", "MaterialId", "CreatedAtUtc", "Id");
+
+                    b.ToTable("ProjectMaterialMovements", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectMaterialMovements_Balance", "\"ResultingBalance\" >= 0");
+
+                            t.HasCheckConstraint("CK_ProjectMaterialMovements_Quantity", "\"QuantityChange\" <> 0 AND ((\"Type\" = 'Receipt' AND \"QuantityChange\" > 0) OR (\"Type\" = 'Issue' AND \"QuantityChange\" < 0) OR \"Type\" = 'Adjustment')");
+
+                            t.HasCheckConstraint("CK_ProjectMaterialMovements_Reason", "length(trim(\"Reason\")) > 0");
+
+                            t.HasCheckConstraint("CK_ProjectMaterialMovements_UnitCost", "\"UnitCost\" IS NULL OR \"UnitCost\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("ConstructionSite.ProjectMembership", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1379,6 +1565,39 @@ namespace ConstructionSiteWeb.Migrations
                     b.Navigation("CreatedByUser");
                 });
 
+            modelBuilder.Entity("ConstructionSite.ProjectMaterial", b =>
+                {
+                    b.HasOne("ConstructionSite.Project", "Project")
+                        .WithMany("Materials")
+                        .HasForeignKey("CompanyId", "ProjectId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("ConstructionSite.ProjectMaterialMovement", b =>
+                {
+                    b.HasOne("ConstructionSite.CompanyMembership", "ActorCompanyMembership")
+                        .WithMany()
+                        .HasForeignKey("CompanyId", "ActorCompanyMembershipId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ConstructionSite.ProjectMaterial", "Material")
+                        .WithMany("Movements")
+                        .HasForeignKey("CompanyId", "ProjectId", "MaterialId")
+                        .HasPrincipalKey("CompanyId", "ProjectId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ActorCompanyMembership");
+
+                    b.Navigation("Material");
+                });
+
             modelBuilder.Entity("ConstructionSite.ProjectMembership", b =>
                 {
                     b.HasOne("ConstructionSite.AppUser", "AssignedByUser")
@@ -1567,11 +1786,18 @@ namespace ConstructionSiteWeb.Migrations
 
             modelBuilder.Entity("ConstructionSite.Project", b =>
                 {
+                    b.Navigation("Materials");
+
                     b.Navigation("Memberships");
 
                     b.Navigation("Tasks");
 
                     b.Navigation("Workers");
+                });
+
+            modelBuilder.Entity("ConstructionSite.ProjectMaterial", b =>
+                {
+                    b.Navigation("Movements");
                 });
 
             modelBuilder.Entity("ConstructionSite.ProjectRoleDefinition", b =>

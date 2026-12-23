@@ -93,7 +93,9 @@ public sealed class PostgresProjectWorkerTests(PostgresCompanyFixture fixture)
         Assert.NotNull((await ReadAsync<ProjectWorkerResponse>(archivedGet)).ArchivedAtUtc);
         using var repeatedArchive = await SendAsync(manager.Client, testCase, HttpMethod.Post,
             Worker(companyId, projectId, first.Id) + "/archive");
-        Assert.Equal(archived.ArchivedAtUtc, (await ReadAsync<ProjectWorkerResponse>(repeatedArchive)).ArchivedAtUtc);
+        var repeatedArchiveTimestamp = (await ReadAsync<ProjectWorkerResponse>(repeatedArchive)).ArchivedAtUtc;
+        Assert.Equal(ToPostgreSqlPrecision(archived.ArchivedAtUtc!.Value),
+            ToPostgreSqlPrecision(repeatedArchiveTimestamp!.Value));
 
         await using var verify = fixture.CreateDbContext();
         Assert.Equal(userCount, await verify.Users.CountAsync());
@@ -315,4 +317,7 @@ public sealed class PostgresProjectWorkerTests(PostgresCompanyFixture fixture)
         options.Converters.Add(new JsonStringEnumConverter());
         return (await response.Content.ReadFromJsonAsync<T>(options))!;
     }
+
+    private static DateTime ToPostgreSqlPrecision(DateTime value) =>
+        new(value.Ticks - value.Ticks % 10, value.Kind);
 }

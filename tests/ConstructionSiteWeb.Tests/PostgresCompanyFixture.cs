@@ -387,6 +387,9 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
         await db.ProjectWorkers
             .Where(worker => companyIds.Contains(worker.CompanyId) || projectIds.Contains(worker.ProjectId))
             .ExecuteDeleteAsync();
+        await db.ProjectMaterials
+            .Where(material => companyIds.Contains(material.CompanyId) || projectIds.Contains(material.ProjectId))
+            .ExecuteDeleteAsync();
         await db.ProjectMemberships
             .Where(membership => companyIds.Contains(membership.CompanyId) || membershipIds.Contains(membership.CompanyMembershipId) || projectIds.Contains(membership.ProjectId))
             .ExecuteDeleteAsync();

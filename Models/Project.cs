@@ -24,6 +24,13 @@ public enum ProjectWorkerStatus
     Terminated
 }
 
+public enum ProjectMaterialMovementType
+{
+    Receipt,
+    Issue,
+    Adjustment
+}
+
 public static class ProjectRoleCodes
 {
     public const string ProjectMember = "ProjectMember";
@@ -102,6 +109,52 @@ public class Project
     public ICollection<ProjectTask> Tasks { get; set; } = new List<ProjectTask>();
 
     public ICollection<ProjectWorker> Workers { get; set; } = new List<ProjectWorker>();
+
+    public ICollection<ProjectMaterial> Materials { get; set; } = new List<ProjectMaterial>();
+}
+
+public class ProjectMaterial
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CompanyId { get; set; }
+    public Guid ProjectId { get; set; }
+    [Required, MaxLength(150)] public string Name { get; set; } = string.Empty;
+    public string NameKey { get; private set; } = string.Empty;
+    [MaxLength(1000)] public string? Description { get; set; }
+    [Required, MaxLength(80)] public string Category { get; set; } = string.Empty;
+    [Required, MaxLength(24)] public string UnitCode { get; set; } = string.Empty;
+    public decimal CurrentQuantity { get; set; }
+    public decimal MinimumQuantity { get; set; }
+    public decimal? UnitCost { get; set; }
+    [Required, MaxLength(3)] public string CurrencyCode { get; set; } = "ETB";
+    [MaxLength(150)] public string? SupplierName { get; set; }
+    [MaxLength(254)] public string? SupplierContact { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? ArchivedAtUtc { get; set; }
+    public Project Project { get; set; } = null!;
+    public ICollection<ProjectMaterialMovement> Movements { get; set; } = new List<ProjectMaterialMovement>();
+}
+
+public class ProjectMaterialMovement
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CompanyId { get; set; }
+    public Guid ProjectId { get; set; }
+    public Guid MaterialId { get; set; }
+    public Guid ActorCompanyMembershipId { get; set; }
+    public long SequenceNumber { get; set; }
+    public ProjectMaterialMovementType Type { get; set; }
+    public decimal QuantityChange { get; set; }
+    public decimal ResultingBalance { get; set; }
+    public decimal? UnitCost { get; set; }
+    [MaxLength(150)] public string? SupplierName { get; set; }
+    [MaxLength(120)] public string? Reference { get; set; }
+    [Required, MaxLength(300)] public string Reason { get; set; } = string.Empty;
+    [MaxLength(1000)] public string? Notes { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public ProjectMaterial Material { get; set; } = null!;
+    public CompanyMembership ActorCompanyMembership { get; set; } = null!;
 }
 
 public class ProjectWorker

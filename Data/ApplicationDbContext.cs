@@ -27,6 +27,8 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectTask> ProjectTasks => Set<ProjectTask>();
     public DbSet<ProjectWorker> ProjectWorkers => Set<ProjectWorker>();
+    public DbSet<ProjectMaterial> ProjectMaterials => Set<ProjectMaterial>();
+    public DbSet<ProjectMaterialMovement> ProjectMaterialMovements => Set<ProjectMaterialMovement>();
     public DbSet<ProjectRoleDefinition> ProjectRoleDefinitions => Set<ProjectRoleDefinition>();
     public DbSet<ProjectMembership> ProjectMemberships => Set<ProjectMembership>();
     public DbSet<ProjectRolePermission> ProjectRolePermissions => Set<ProjectRolePermission>();
@@ -630,6 +632,71 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
             entity.HasIndex(worker => new { worker.CompanyId, worker.ProjectId, worker.JobTitle });
             entity.HasIndex(worker => new { worker.CompanyId, worker.ProjectId, worker.EmailAddress })
                 .IsUnique().HasFilter("\"EmailAddress\" IS NOT NULL AND \"ArchivedAtUtc\" IS NULL");
+        });
+
+        modelBuilder.Entity<ProjectMaterial>(entity =>
+        {
+            entity.HasKey(material => material.Id);
+            entity.HasAlternateKey(material => new { material.CompanyId, material.ProjectId, material.Id });
+            entity.Property(material => material.Name).HasMaxLength(150).IsRequired();
+            entity.Property(material => material.NameKey).HasComputedColumnSql("lower(\"Name\")", stored: true);
+            entity.Property(material => material.Description).HasMaxLength(1000);
+            entity.Property(material => material.Category).HasMaxLength(80).IsRequired();
+            entity.Property(material => material.UnitCode).HasMaxLength(24).IsRequired();
+            entity.Property(material => material.CurrentQuantity).HasPrecision(18, 3).HasDefaultValue(0m);
+            entity.Property(material => material.MinimumQuantity).HasPrecision(18, 3).HasDefaultValue(0m);
+            entity.Property(material => material.UnitCost).HasPrecision(18, 2);
+            entity.Property(material => material.CurrencyCode).HasMaxLength(3).HasDefaultValue("ETB").IsRequired();
+            entity.Property(material => material.SupplierName).HasMaxLength(150);
+            entity.Property(material => material.SupplierContact).HasMaxLength(254);
+            entity.Property(material => material.CreatedAtUtc).HasColumnType("timestamp with time zone").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property(material => material.UpdatedAtUtc).HasColumnType("timestamp with time zone").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property(material => material.ArchivedAtUtc).HasColumnType("timestamp with time zone");
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_ProjectMaterials_Quantity", "\"CurrentQuantity\" >= 0 AND \"MinimumQuantity\" >= 0");
+                table.HasCheckConstraint("CK_ProjectMaterials_UnitCost", "\"UnitCost\" IS NULL OR \"UnitCost\" >= 0");
+                table.HasCheckConstraint("CK_ProjectMaterials_Currency", "\"CurrencyCode\" ~ '^[A-Z]{3}$'");
+                table.HasCheckConstraint("CK_ProjectMaterials_UnitCode", "\"UnitCode\" IN ('kg', 'g', 'ton', 'bag', 'piece', 'm3', 'm2', 'meter', 'liter', 'set', 'other')");
+            });
+            entity.HasOne(material => material.Project).WithMany(project => project.Materials)
+                .HasForeignKey(material => new { material.CompanyId, material.ProjectId })
+                .HasPrincipalKey(project => new { project.CompanyId, project.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(material => new { material.CompanyId, material.ProjectId, material.NameKey })
+                .IsUnique().HasFilter("\"ArchivedAtUtc\" IS NULL");
+            entity.HasIndex(material => new { material.CompanyId, material.ProjectId, material.Category });
+            entity.HasIndex(material => new { material.CompanyId, material.ProjectId, material.CurrentQuantity, material.MinimumQuantity });
+        });
+
+        modelBuilder.Entity<ProjectMaterialMovement>(entity =>
+        {
+            entity.HasKey(movement => movement.Id);
+            entity.Property(movement => movement.Type).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(movement => movement.SequenceNumber).IsRequired();
+            entity.Property(movement => movement.QuantityChange).HasPrecision(18, 3);
+            entity.Property(movement => movement.ResultingBalance).HasPrecision(18, 3);
+            entity.Property(movement => movement.UnitCost).HasPrecision(18, 2);
+            entity.Property(movement => movement.SupplierName).HasMaxLength(150);
+            entity.Property(movement => movement.Reference).HasMaxLength(120);
+            entity.Property(movement => movement.Reason).HasMaxLength(300).IsRequired();
+            entity.Property(movement => movement.Notes).HasMaxLength(1000);
+            entity.Property(movement => movement.CreatedAtUtc).HasColumnType("timestamp with time zone").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_ProjectMaterialMovements_Quantity", "\"QuantityChange\" <> 0 AND ((\"Type\" = 'Receipt' AND \"QuantityChange\" > 0) OR (\"Type\" = 'Issue' AND \"QuantityChange\" < 0) OR \"Type\" = 'Adjustment')");
+                table.HasCheckConstraint("CK_ProjectMaterialMovements_Balance", "\"ResultingBalance\" >= 0");
+                table.HasCheckConstraint("CK_ProjectMaterialMovements_UnitCost", "\"UnitCost\" IS NULL OR \"UnitCost\" >= 0");
+                table.HasCheckConstraint("CK_ProjectMaterialMovements_Reason", "length(trim(\"Reason\")) > 0");
+            });
+            entity.HasOne(movement => movement.Material).WithMany(material => material.Movements)
+                .HasForeignKey(movement => new { movement.CompanyId, movement.ProjectId, movement.MaterialId })
+                .HasPrincipalKey(material => new { material.CompanyId, material.ProjectId, material.Id }).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(movement => movement.ActorCompanyMembership).WithMany()
+                .HasForeignKey(movement => new { movement.CompanyId, movement.ActorCompanyMembershipId })
+                .HasPrincipalKey(membership => new { membership.CompanyId, membership.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(movement => new { movement.CompanyId, movement.ProjectId, movement.MaterialId, movement.CreatedAtUtc, movement.Id });
+            entity.HasIndex(movement => new { movement.CompanyId, movement.ProjectId, movement.MaterialId, movement.SequenceNumber }).IsUnique();
+            entity.HasIndex(movement => movement.ActorCompanyMembershipId);
         });
 
     }
