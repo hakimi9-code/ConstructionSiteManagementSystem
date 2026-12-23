@@ -24,18 +24,46 @@ public sealed class ProjectPermissionEvaluator(ApplicationDbContext db) : IProje
     {
         if (string.IsNullOrWhiteSpace(permissionCode)) return Task.FromResult(false);
 
-        return db.ProjectMemberships
-            .AsNoTracking()
-            .Where(membership =>
-                membership.CompanyId == companyId &&
-                membership.ProjectId == projectId &&
-                membership.Project.CompanyId == companyId &&
-                membership.CompanyMembership.CompanyId == companyId &&
-                membership.CompanyMembership.UserId == authenticatedUserId &&
-                membership.CompanyMembership.Status == CompanyMembershipStatus.Active)
-            .AnyAsync(membership => membership.Role.Permissions.Any(rolePermission =>
-                rolePermission.Scope == PermissionScope.Project &&
-                rolePermission.Permission.Scope == PermissionScope.Project &&
-                rolePermission.Permission.Code == permissionCode), cancellationToken);
+        return HasPermissionCoreAsync(authenticatedUserId, companyId, projectId, permissionCode, cancellationToken);
     }
+
+    private async Task<bool> HasPermissionCoreAsync(Guid userId, Guid companyId, Guid projectId,
+        string permissionCode, CancellationToken cancellationToken)
+    {
+        var activeMembership = await db.CompanyMemberships.AsNoTracking()
+            .Where(membership => membership.CompanyId == companyId && membership.UserId == userId &&
+                                 membership.Status == CompanyMembershipStatus.Active)
+            .Select(membership => new { membership.Id, IsCompanyAdministrator = membership.Roles.Any(role =>
+                role.CompanyRoleCode == CompanyRoleCodes.Owner || role.CompanyRoleCode == CompanyRoleCodes.Admin) })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (activeMembership is null) return false;
+
+        var project = await db.Projects.AsNoTracking()
+            .Where(item => item.CompanyId == companyId && item.Id == projectId)
+            .Select(item => new { item.AccessMode })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (project is null) return false;
+
+        // Company administrators have company-wide project visibility. This is
+        // a resource visibility rule; project role mappings remain project-scoped.
+        if (activeMembership.IsCompanyAdministrator && permissionCode == ProjectPermissionCodes.Read) return true;
+
+        if (project.AccessMode == ProjectAccessMode.CompanyMembers &&
+            await RoleHasPermissionAsync(ProjectRoleCodes.ProjectMember, permissionCode, cancellationToken)) return true;
+
+        var assignedRoleCode = await db.ProjectMemberships.AsNoTracking()
+            .Where(membership => membership.CompanyId == companyId && membership.ProjectId == projectId &&
+                                 membership.CompanyMembershipId == activeMembership.Id)
+            .Select(membership => membership.ProjectRoleCode)
+            .SingleOrDefaultAsync(cancellationToken);
+        return assignedRoleCode is not null &&
+               await RoleHasPermissionAsync(assignedRoleCode, permissionCode, cancellationToken);
+    }
+
+    private Task<bool> RoleHasPermissionAsync(string roleCode, string permissionCode, CancellationToken cancellationToken) =>
+        db.ProjectRolePermissions.AsNoTracking()
+            .Where(permission => permission.ProjectRoleCode == roleCode && permission.Scope == PermissionScope.Project &&
+                                 permission.Permission.Scope == PermissionScope.Project &&
+                                 permission.Permission.Code == permissionCode)
+            .AnyAsync(cancellationToken);
 }
