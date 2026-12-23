@@ -13,8 +13,8 @@ public sealed class PostgresCompanyPermissionEvaluatorTests(PostgresCompanyFixtu
     public async Task PostgreSql_owner_and_admin_receive_permissions_from_persisted_mappings()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var ownerCompanyId = await SeedMembershipAsync(testCase.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Owner);
-        var adminCompanyId = await SeedMembershipAsync(testCase.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Admin);
+        var ownerCompanyId = await SeedMembershipAsync(testCase, CompanyMembershipStatus.Active, CompanyRoleCodes.Owner);
+        var adminCompanyId = await SeedMembershipAsync(testCase, CompanyMembershipStatus.Active, CompanyRoleCodes.Admin);
 
         Assert.True(await EvaluateAsync(testCase.UserId, ownerCompanyId, CompanyPermissionCodes.Read));
         Assert.True(await EvaluateAsync(testCase.UserId, adminCompanyId, CompanyPermissionCodes.Read));
@@ -26,7 +26,7 @@ public sealed class PostgresCompanyPermissionEvaluatorTests(PostgresCompanyFixtu
     public async Task PostgreSql_member_has_exactly_read_and_members_read_permissions()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var companyId = await SeedMembershipAsync(testCase.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Member);
+        var companyId = await SeedMembershipAsync(testCase, CompanyMembershipStatus.Active, CompanyRoleCodes.Member);
 
         Assert.True(await EvaluateAsync(testCase.UserId, companyId, CompanyPermissionCodes.Read));
         Assert.True(await EvaluateAsync(testCase.UserId, companyId, CompanyPermissionCodes.MembersRead));
@@ -43,10 +43,20 @@ public sealed class PostgresCompanyPermissionEvaluatorTests(PostgresCompanyFixtu
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
         await using var outsider = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var activeId = await SeedMembershipAsync(testCase.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Owner);
-        var suspendedId = await SeedMembershipAsync(testCase.UserId, CompanyMembershipStatus.Suspended, CompanyRoleCodes.Owner);
-        var removedId = await SeedMembershipAsync(testCase.UserId, CompanyMembershipStatus.Removed, CompanyRoleCodes.Owner);
-        var rolelessId = await SeedMembershipAsync(testCase.UserId, CompanyMembershipStatus.Active);
+        var activeId = await SeedMembershipAsync(testCase, CompanyMembershipStatus.Active, CompanyRoleCodes.Owner);
+        var suspendedId = await SeedMembershipAsync(testCase, CompanyMembershipStatus.Suspended, CompanyRoleCodes.Owner);
+        var removedId = await SeedMembershipAsync(testCase, CompanyMembershipStatus.Removed, CompanyRoleCodes.Owner);
+        var rolelessId = await SeedMembershipAsync(testCase, CompanyMembershipStatus.Active);
+
+        await using (var db = fixture.CreateDbContext())
+        {
+            var memberships = await db.CompanyMemberships.Where(item => item.CompanyId == rolelessId).ToListAsync();
+            var rolelessMembership = Assert.Single(memberships, item => item.UserId == testCase.UserId);
+            Assert.Empty(await db.CompanyMembershipRoles.Where(role => role.CompanyMembershipId == rolelessMembership.Id).ToListAsync());
+            var separateOwner = Assert.Single(memberships, item => item.UserId != testCase.UserId);
+            Assert.Equal(CompanyMembershipStatus.Active, separateOwner.Status);
+            Assert.Contains(await db.CompanyMembershipRoles.Where(role => role.CompanyMembershipId == separateOwner.Id).Select(role => role.CompanyRoleCode).ToListAsync(), code => code == CompanyRoleCodes.Owner);
+        }
 
         Assert.False(await EvaluateAsync(outsider.UserId, activeId, CompanyPermissionCodes.Read));
         Assert.False(await EvaluateAsync(testCase.UserId, suspendedId, CompanyPermissionCodes.Read));
@@ -60,8 +70,8 @@ public sealed class PostgresCompanyPermissionEvaluatorTests(PostgresCompanyFixtu
     public async Task PostgreSql_role_grants_are_company_scoped_and_changes_are_visible_on_next_check()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var rolelessCompanyId = await SeedMembershipAsync(testCase.UserId, CompanyMembershipStatus.Active);
-        var ownerCompanyId = await SeedMembershipAsync(testCase.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Owner);
+        var rolelessCompanyId = await SeedMembershipAsync(testCase, CompanyMembershipStatus.Active);
+        var ownerCompanyId = await SeedMembershipAsync(testCase, CompanyMembershipStatus.Active, CompanyRoleCodes.Owner);
 
         Assert.False(await EvaluateAsync(testCase.UserId, rolelessCompanyId, CompanyPermissionCodes.Read));
         Assert.True(await EvaluateAsync(testCase.UserId, ownerCompanyId, CompanyPermissionCodes.Read));
@@ -83,6 +93,8 @@ public sealed class PostgresCompanyPermissionEvaluatorTests(PostgresCompanyFixtu
         var updateRole = "Update" + suffix;
         var companyId = Guid.NewGuid();
         var membershipId = Guid.NewGuid();
+        var ownerUserId = await testCase.CreateAdditionalUserIdAsync();
+        var ownerMembershipId = Guid.NewGuid();
         try
         {
             await using (var db = fixture.CreateDbContext())
@@ -113,6 +125,8 @@ public sealed class PostgresCompanyPermissionEvaluatorTests(PostgresCompanyFixtu
                 db.CompanyMembershipRoles.AddRange(
                     new CompanyMembershipRole { CompanyId = companyId, CompanyMembershipId = membershipId, CompanyRoleCode = readRole, AssignedByUserId = testCase.UserId },
                     new CompanyMembershipRole { CompanyId = companyId, CompanyMembershipId = membershipId, CompanyRoleCode = updateRole, AssignedByUserId = testCase.UserId });
+                db.CompanyMemberships.Add(new CompanyMembership { Id = ownerMembershipId, CompanyId = companyId, UserId = ownerUserId, Status = CompanyMembershipStatus.Active });
+                db.CompanyMembershipRoles.Add(new CompanyMembershipRole { CompanyId = companyId, CompanyMembershipId = ownerMembershipId, CompanyRoleCode = CompanyRoleCodes.Owner, AssignedByUserId = testCase.UserId });
                 await db.SaveChangesAsync();
             }
 
@@ -139,7 +153,7 @@ public sealed class PostgresCompanyPermissionEvaluatorTests(PostgresCompanyFixtu
     public async Task PostgreSql_rejects_role_assignments_without_a_role_definition()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var companyId = await SeedMembershipAsync(testCase.UserId, CompanyMembershipStatus.Active);
+        var companyId = await SeedMembershipAsync(testCase, CompanyMembershipStatus.Active);
         await using var db = fixture.CreateDbContext();
         var membership = await db.CompanyMemberships.SingleAsync(item =>
             item.CompanyId == companyId && item.UserId == testCase.UserId);
@@ -155,11 +169,15 @@ public sealed class PostgresCompanyPermissionEvaluatorTests(PostgresCompanyFixtu
         Assert.False(await EvaluateAsync(testCase.UserId, companyId, CompanyPermissionCodes.Read));
     }
 
-    private async Task<Guid> SeedMembershipAsync(Guid userId, CompanyMembershipStatus status, params string[] roleCodes)
+    private async Task<Guid> SeedMembershipAsync(PostgresCompanyTestCase testCase, CompanyMembershipStatus status, params string[] roleCodes)
     {
         await using var db = fixture.CreateDbContext();
+        var userId = testCase.UserId;
         var companyId = Guid.NewGuid();
         var membershipId = Guid.NewGuid();
+        var needsSeparateOwner = status != CompanyMembershipStatus.Active || !roleCodes.Contains(CompanyRoleCodes.Owner);
+        var ownerUserId = needsSeparateOwner ? await testCase.CreateAdditionalUserIdAsync() : userId;
+        var ownerMembershipId = needsSeparateOwner ? Guid.NewGuid() : membershipId;
         db.Companies.Add(new Company
         {
             Id = companyId,
@@ -183,6 +201,11 @@ public sealed class PostgresCompanyPermissionEvaluatorTests(PostgresCompanyFixtu
                 CompanyRoleCode = roleCode,
                 AssignedByUserId = userId
             });
+        if (needsSeparateOwner)
+        {
+            db.CompanyMemberships.Add(new CompanyMembership { Id = ownerMembershipId, CompanyId = companyId, UserId = ownerUserId, Status = CompanyMembershipStatus.Active });
+            db.CompanyMembershipRoles.Add(new CompanyMembershipRole { CompanyId = companyId, CompanyMembershipId = ownerMembershipId, CompanyRoleCode = CompanyRoleCodes.Owner, AssignedByUserId = userId });
+        }
         await db.SaveChangesAsync();
         return companyId;
     }

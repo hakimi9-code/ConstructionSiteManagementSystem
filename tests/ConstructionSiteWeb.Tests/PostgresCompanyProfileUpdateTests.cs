@@ -15,8 +15,8 @@ public sealed class PostgresCompanyProfileUpdateTests(PostgresCompanyFixture fix
     public async Task PostgreSql_owner_and_admin_updates_persist_and_appear_in_listing_and_details()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var ownerCompany = await SeedCompanyAsync(testCase.UserId, CompanyRoleCodes.Owner);
-        var adminCompany = await SeedCompanyAsync(testCase.UserId, CompanyRoleCodes.Admin);
+        var ownerCompany = await SeedCompanyAsync(testCase, CompanyRoleCodes.Owner);
+        var adminCompany = await SeedCompanyAsync(testCase, CompanyRoleCodes.Admin);
 
         var ownerResult = await UpdateAsync(testCase, ownerCompany, "Owner Updated", "owner-contact@example.test");
         var adminResult = await UpdateAsync(testCase, adminCompany, "Admin Updated", "admin-contact@example.test");
@@ -39,10 +39,10 @@ public sealed class PostgresCompanyProfileUpdateTests(PostgresCompanyFixture fix
         await AddRoleAsync(roleCode);
         try
         {
-            var noPermission = await SeedCompanyAsync(testCase.UserId, roleCode);
-            var suspended = await SeedCompanyAsync(testCase.UserId, CompanyRoleCodes.Owner, CompanyMembershipStatus.Suspended);
-            var removed = await SeedCompanyAsync(testCase.UserId, CompanyRoleCodes.Owner, CompanyMembershipStatus.Removed);
-            var owned = await SeedCompanyAsync(testCase.UserId, CompanyRoleCodes.Owner);
+            var noPermission = await SeedCompanyAsync(testCase, roleCode);
+            var suspended = await SeedCompanyAsync(testCase, CompanyRoleCodes.Owner, CompanyMembershipStatus.Suspended);
+            var removed = await SeedCompanyAsync(testCase, CompanyRoleCodes.Owner, CompanyMembershipStatus.Removed);
+            var owned = await SeedCompanyAsync(testCase, CompanyRoleCodes.Owner);
 
             Assert.Equal(HttpStatusCode.NotFound, (await SendUpdateAsync(testCase.Client, noPermission, 1, "Hidden", "hidden@example.test")).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await SendUpdateAsync(testCase.Client, suspended, 1, "Hidden", "hidden@example.test")).StatusCode);
@@ -60,7 +60,7 @@ public sealed class PostgresCompanyProfileUpdateTests(PostgresCompanyFixture fix
     public async Task PostgreSql_clears_optional_fields_and_ignores_protected_fields_without_changing_identity_email_or_slug()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var companyId = await SeedCompanyAsync(testCase.UserId, CompanyRoleCodes.Owner);
+        var companyId = await SeedCompanyAsync(testCase, CompanyRoleCodes.Owner);
         await using var beforeDb = fixture.CreateDbContext();
         var before = await beforeDb.Companies.SingleAsync(company => company.Id == companyId);
         var loginEmail = testCase.Email;
@@ -100,7 +100,7 @@ public sealed class PostgresCompanyProfileUpdateTests(PostgresCompanyFixture fix
     public async Task PostgreSql_two_updates_with_the_same_version_cannot_overwrite_each_other()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var companyId = await SeedCompanyAsync(testCase.UserId, CompanyRoleCodes.Owner);
+        var companyId = await SeedCompanyAsync(testCase, CompanyRoleCodes.Owner);
         var token = await GetTokenAsync(testCase, companyId);
         var csrf = await testCase.GetCsrfAsync(testCase.Client);
 
@@ -116,13 +116,16 @@ public sealed class PostgresCompanyProfileUpdateTests(PostgresCompanyFixture fix
     }
 
     private async Task<Guid> SeedCompanyAsync(
-        Guid userId,
+        PostgresCompanyTestCase testCase,
         string roleCode,
         CompanyMembershipStatus status = CompanyMembershipStatus.Active)
     {
         await using var db = fixture.CreateDbContext();
+        var userId = testCase.UserId;
         var companyId = Guid.NewGuid();
         var membershipId = Guid.NewGuid();
+        var ownerUserId = await testCase.CreateAdditionalUserIdAsync();
+        var ownerMembershipId = Guid.NewGuid();
         db.Companies.Add(new Company
         {
             Id = companyId,
@@ -149,6 +152,8 @@ public sealed class PostgresCompanyProfileUpdateTests(PostgresCompanyFixture fix
             CompanyRoleCode = roleCode,
             AssignedByUserId = userId
         });
+        db.CompanyMemberships.Add(new CompanyMembership { Id = ownerMembershipId, CompanyId = companyId, UserId = ownerUserId, Status = CompanyMembershipStatus.Active });
+        db.CompanyMembershipRoles.Add(new CompanyMembershipRole { CompanyId = companyId, CompanyMembershipId = ownerMembershipId, CompanyRoleCode = CompanyRoleCodes.Owner, AssignedByUserId = userId });
         await db.SaveChangesAsync();
         return companyId;
     }

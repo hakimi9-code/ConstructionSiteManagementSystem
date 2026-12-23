@@ -27,7 +27,8 @@ public sealed class PostgresCompanyMembersTests(PostgresCompanyFixture fixture)
             new MemberSeed(removed.UserId, "Removed", CompanyMembershipStatus.Removed, [CompanyRoleCodes.Admin]));
         var adminCompany = await SeedCompanyAsync(admin.UserId,
             new MemberSeed(admin.UserId, "Admin", CompanyMembershipStatus.Active, [CompanyRoleCodes.Admin]),
-            new MemberSeed(active.UserId, "Active", CompanyMembershipStatus.Active, [CompanyRoleCodes.Admin]));
+            new MemberSeed(active.UserId, "Active", CompanyMembershipStatus.Active, [CompanyRoleCodes.Admin]),
+            new MemberSeed(await admin.CreateAdditionalUserIdAsync(), "Owner", CompanyMembershipStatus.Active, [CompanyRoleCodes.Owner]));
 
         var ownerResponse = await owner.Client.GetAsync($"/api/v1/companies/{ownerCompany:D}/members");
         var ownerPage = await ownerResponse.Content.ReadFromJsonAsync<JsonElement>();
@@ -47,9 +48,11 @@ public sealed class PostgresCompanyMembersTests(PostgresCompanyFixture fixture)
     {
         await using var caller = await PostgresCompanyTestCase.CreateAsync(fixture);
         await using var member = await PostgresCompanyTestCase.CreateAsync(fixture);
+        var ownerUserId = await caller.CreateAdditionalUserIdAsync();
         var companyId = await SeedCompanyAsync(caller.UserId,
             new MemberSeed(caller.UserId, "Ordinary Caller", CompanyMembershipStatus.Active, [CompanyRoleCodes.Member]),
-            new MemberSeed(member.UserId, "Directory Member", CompanyMembershipStatus.Active, [CompanyRoleCodes.Admin]));
+            new MemberSeed(member.UserId, "Directory Member", CompanyMembershipStatus.Active, [CompanyRoleCodes.Admin]),
+            new MemberSeed(ownerUserId, "Owner", CompanyMembershipStatus.Active, [CompanyRoleCodes.Owner]));
 
         var response = await caller.Client.GetAsync($"/api/v1/companies/{companyId:D}/members");
         var page = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -69,10 +72,13 @@ public sealed class PostgresCompanyMembersTests(PostgresCompanyFixture fixture)
     {
         await using var caller = await PostgresCompanyTestCase.CreateAsync(fixture);
         await using var outsider = await PostgresCompanyTestCase.CreateAsync(fixture);
+        var ownerUserId = await caller.CreateAdditionalUserIdAsync();
         var suspendedCompany = await SeedCompanyAsync(caller.UserId,
-            new MemberSeed(caller.UserId, "Suspended Caller", CompanyMembershipStatus.Suspended, [CompanyRoleCodes.Owner]));
+            new MemberSeed(caller.UserId, "Suspended Caller", CompanyMembershipStatus.Suspended, [CompanyRoleCodes.Owner]),
+            new MemberSeed(ownerUserId, "Active Owner", CompanyMembershipStatus.Active, [CompanyRoleCodes.Owner]));
         var removedCompany = await SeedCompanyAsync(caller.UserId,
-            new MemberSeed(caller.UserId, "Removed Caller", CompanyMembershipStatus.Removed, [CompanyRoleCodes.Owner]));
+            new MemberSeed(caller.UserId, "Removed Caller", CompanyMembershipStatus.Removed, [CompanyRoleCodes.Owner]),
+            new MemberSeed(ownerUserId, "Active Owner", CompanyMembershipStatus.Active, [CompanyRoleCodes.Owner]));
         var otherCompany = await SeedCompanyAsync(outsider.UserId,
             new MemberSeed(outsider.UserId, "Other Owner", CompanyMembershipStatus.Active, [CompanyRoleCodes.Owner]));
 

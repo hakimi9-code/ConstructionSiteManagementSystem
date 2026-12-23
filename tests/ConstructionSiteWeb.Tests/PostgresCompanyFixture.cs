@@ -148,6 +148,7 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
     private readonly PostgresCompanyWebApplicationFactory _factory;
     private readonly List<HttpClient> _clients = [];
     private readonly List<Guid> _additionalUserIds = [];
+    private readonly List<Guid> _createdInvitationIds = [];
 
     private PostgresCompanyTestCase(
         PostgresCompanyFixture fixture,
@@ -268,7 +269,16 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
             Content = JsonContent.Create(payload)
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf);
-        return await client.SendAsync(request);
+        var response = await client.SendAsync(request);
+        if (response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsByteArrayAsync();
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("id", out var id) && id.TryGetGuid(out var invitationId))
+                _createdInvitationIds.Add(invitationId);
+        }
+        return response;
     }
 
     public async Task<(Guid UserId, string Email, HttpClient Client)> CreateAdditionalUserAsync(string? email = null)
@@ -289,6 +299,42 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
         }
         _additionalUserIds.Add(user.Id);
         return (user.Id, email, await CreateAuthenticatedClientAsyncFor(email));
+    }
+
+    public async Task<Guid> CreateAdditionalUserIdAsync()
+    {
+        var email = $"company-owner-{Guid.NewGuid():N}@example.test";
+        using var scope = _factory.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = new AppUser
+        {
+            Id = Guid.NewGuid(), UserName = email, Email = email, EmailConfirmed = true,
+            Status = AppUserStatus.Active, DisplayName = "Integration Test Owner",
+            CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow
+        };
+        var result = await users.CreateAsync(user, "StrongPass123");
+        if (!result.Succeeded) throw new InvalidOperationException("Could not create an integration-test owner.");
+        _additionalUserIds.Add(user.Id);
+        return user.Id;
+    }
+
+    public async Task<Guid> AddActiveOwnerMembershipAsync(Guid companyId)
+    {
+        var ownerUserId = await CreateAdditionalUserIdAsync();
+        await using var db = _fixture.CreateDbContext();
+        var membershipId = Guid.NewGuid();
+        db.CompanyMemberships.Add(new CompanyMembership
+        {
+            Id = membershipId, CompanyId = companyId, UserId = ownerUserId,
+            Status = CompanyMembershipStatus.Active
+        });
+        db.CompanyMembershipRoles.Add(new CompanyMembershipRole
+        {
+            CompanyId = companyId, CompanyMembershipId = membershipId,
+            CompanyRoleCode = CompanyRoleCodes.Owner, AssignedByUserId = UserId
+        });
+        await db.SaveChangesAsync();
+        return ownerUserId;
     }
 
     private async Task<HttpClient> CreateAuthenticatedClientAsyncFor(string email)
@@ -314,7 +360,10 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
     {
         foreach (var client in _clients) client.Dispose();
 
-        await using var db = _fixture.CreateDbContext();
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        await using var transaction = await db.Database.BeginTransactionAsync();
         var companyIds = await db.Companies
             .Where(company => company.CreatedByUserId == UserId)
             .Select(company => company.Id)
@@ -325,33 +374,34 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
             .ToListAsync();
 
         await db.CompanyCreationIdempotencyRecords
-            .Where(record => record.UserId == UserId || companyIds.Contains(record.CompanyId))
+            .Where(record => companyIds.Contains(record.CompanyId))
             .ExecuteDeleteAsync();
         await db.CompanyInvitations
-            .Where(invitation => companyIds.Contains(invitation.CompanyId) || invitation.InvitedByUserId == UserId)
+            .Where(invitation => companyIds.Contains(invitation.CompanyId) || _createdInvitationIds.Contains(invitation.Id))
             .ExecuteDeleteAsync();
+        var projectIds = await db.Projects.Where(project => companyIds.Contains(project.CompanyId)).Select(project => project.Id).ToListAsync();
         await db.ProjectMemberships
-            .Where(membership => membershipIds.Contains(membership.CompanyMembershipId))
+            .Where(membership => companyIds.Contains(membership.CompanyId) || membershipIds.Contains(membership.CompanyMembershipId) || projectIds.Contains(membership.ProjectId))
             .ExecuteDeleteAsync();
+        await db.Projects.Where(project => companyIds.Contains(project.CompanyId)).ExecuteDeleteAsync();
+        await db.Sites.Where(site => companyIds.Contains(site.CompanyId)).ExecuteDeleteAsync();
         await db.CompanyMembershipRoles
             .Where(role => membershipIds.Contains(role.CompanyMembershipId))
             .ExecuteDeleteAsync();
         await db.CompanyMemberships
             .Where(membership => membershipIds.Contains(membership.Id))
             .ExecuteDeleteAsync();
-        await db.Companies.Where(company => company.CreatedByUserId == UserId).ExecuteDeleteAsync();
+        await db.Companies.Where(company => companyIds.Contains(company.Id)).ExecuteDeleteAsync();
 
-        using (var scope = _factory.Services.CreateScope())
+        foreach (var id in _additionalUserIds.Append(UserId))
         {
-            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-            foreach (var id in _additionalUserIds)
-            {
-                var additional = await users.FindByIdAsync(id.ToString());
-                if (additional is not null) await users.DeleteAsync(additional);
-            }
-            var user = await users.FindByIdAsync(UserId.ToString());
-            if (user is not null) await users.DeleteAsync(user);
+            var user = await users.FindByIdAsync(id.ToString());
+            if (user is null) continue;
+            var result = await users.DeleteAsync(user);
+            if (!result.Succeeded)
+                throw new InvalidOperationException($"Could not delete isolated integration-test user {id} during transactional cleanup.");
         }
+        await transaction.CommitAsync();
         await _factory.DisposeAsync();
     }
 

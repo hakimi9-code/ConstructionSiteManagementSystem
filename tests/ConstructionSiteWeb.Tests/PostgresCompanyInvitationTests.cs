@@ -14,6 +14,61 @@ namespace ConstructionSiteWeb.Tests;
 public sealed class PostgresCompanyInvitationTests(PostgresCompanyFixture fixture)
 {
     [PostgresFact]
+    public async Task Test_case_cleanup_removes_owned_company_dependencies_and_preserves_other_case_invitations()
+    {
+        await using var otherCase = await PostgresCompanyTestCase.CreateAsync(fixture);
+        var otherCompanyId = await CreateCompanyAsync(otherCase);
+        Assert.Equal(HttpStatusCode.Created,
+            (await otherCase.CreateInvitationAsync(otherCompanyId.ToString("D"), new { email = "other-case@example.test" })).StatusCode);
+
+        var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
+        var cleanupAttempted = false;
+        try
+        {
+            var ownedCompanyId = await CreateCompanyAsync(testCase);
+            Assert.Equal(HttpStatusCode.Created,
+                (await testCase.CreateInvitationAsync(ownedCompanyId.ToString("D"), new { email = "owned-case@example.test" })).StatusCode);
+            await using (var db = fixture.CreateDbContext())
+            {
+                db.Sites.Add(new Site { CompanyId = ownedCompanyId, Name = "Cleanup Site" });
+                await db.SaveChangesAsync();
+
+                var otherMembershipId = Guid.NewGuid();
+                db.CompanyMemberships.Add(new CompanyMembership
+                {
+                    Id = otherMembershipId, CompanyId = otherCompanyId, UserId = testCase.UserId,
+                    Status = CompanyMembershipStatus.Active
+                });
+                db.CompanyMembershipRoles.Add(new CompanyMembershipRole
+                {
+                    CompanyId = otherCompanyId, CompanyMembershipId = otherMembershipId,
+                    CompanyRoleCode = CompanyRoleCodes.Admin, AssignedByUserId = otherCase.UserId
+                });
+                await db.SaveChangesAsync();
+            }
+            Assert.Equal(HttpStatusCode.Created,
+                (await testCase.CreateInvitationAsync(otherCompanyId.ToString("D"), new { email = "cross-case@example.test" })).StatusCode);
+
+            cleanupAttempted = true;
+            await testCase.DisposeAsync();
+
+            await using var verify = fixture.CreateDbContext();
+            Assert.False(await verify.Companies.AnyAsync(company => company.Id == ownedCompanyId));
+            Assert.False(await verify.Sites.AnyAsync(site => site.CompanyId == ownedCompanyId));
+            Assert.False(await verify.CompanyInvitations.AnyAsync(invitation => invitation.CompanyId == ownedCompanyId));
+            Assert.True(await verify.Companies.AnyAsync(company => company.Id == otherCompanyId));
+            Assert.Equal(1, await verify.CompanyInvitations.CountAsync(invitation => invitation.CompanyId == otherCompanyId));
+        }
+        finally
+        {
+            if (!cleanupAttempted)
+            {
+                await testCase.DisposeAsync();
+            }
+        }
+    }
+
+    [PostgresFact]
     public async Task Owner_creates_ordinary_invitation_with_hashed_72_hour_token()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
@@ -219,6 +274,7 @@ public sealed class PostgresCompanyInvitationTests(PostgresCompanyFixture fixtur
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
         var companyId = await CreateCompanyAsync(testCase);
+        await testCase.AddActiveOwnerMembershipAsync(companyId);
         await using (var db = fixture.CreateDbContext())
         {
             var membership = await db.CompanyMemberships.SingleAsync(item => item.CompanyId == companyId && item.UserId == testCase.UserId);
@@ -237,7 +293,14 @@ public sealed class PostgresCompanyInvitationTests(PostgresCompanyFixture fixtur
         await using var verify = fixture.CreateDbContext();
         var invitation = await verify.CompanyInvitations.SingleAsync(item => item.CompanyId == companyId);
         Assert.Equal(CompanyInvitationStatus.Pending, invitation.Status);
-        Assert.Equal(1, await verify.CompanyMembershipRoles.CountAsync(item => item.CompanyId == companyId));
+        var adminMembership = await verify.CompanyMemberships.SingleAsync(item => item.CompanyId == companyId && item.UserId == testCase.UserId);
+        Assert.Equal([CompanyRoleCodes.Admin], await verify.CompanyMembershipRoles
+            .Where(item => item.CompanyMembershipId == adminMembership.Id).Select(item => item.CompanyRoleCode).ToArrayAsync());
+        var ownerMembership = await verify.CompanyMemberships.SingleAsync(item => item.CompanyId == companyId && item.UserId != testCase.UserId);
+        Assert.Equal(CompanyMembershipStatus.Active, ownerMembership.Status);
+        Assert.Equal([CompanyRoleCodes.Owner], await verify.CompanyMembershipRoles
+            .Where(item => item.CompanyMembershipId == ownerMembership.Id).Select(item => item.CompanyRoleCode).ToArrayAsync());
+        Assert.Equal(2, await verify.CompanyMembershipRoles.CountAsync(item => item.CompanyId == companyId));
     }
 
     [PostgresFact]
@@ -245,6 +308,7 @@ public sealed class PostgresCompanyInvitationTests(PostgresCompanyFixture fixtur
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
         var companyId = await CreateCompanyAsync(testCase);
+        await testCase.AddActiveOwnerMembershipAsync(companyId);
         await using (var db = fixture.CreateDbContext())
         {
             var membership = await db.CompanyMemberships.SingleAsync(item => item.CompanyId == companyId && item.UserId == testCase.UserId);
@@ -288,6 +352,7 @@ public sealed class PostgresCompanyInvitationTests(PostgresCompanyFixture fixtur
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
         var companyId = await CreateCompanyAsync(testCase);
+        await testCase.AddActiveOwnerMembershipAsync(companyId);
         await using (var db = fixture.CreateDbContext())
         {
             var membership = await db.CompanyMemberships.SingleAsync(item => item.CompanyId == companyId && item.UserId == testCase.UserId);
@@ -305,6 +370,7 @@ public sealed class PostgresCompanyInvitationTests(PostgresCompanyFixture fixtur
         await using var caller = await PostgresCompanyTestCase.CreateAsync(fixture);
         var otherCompany = await CreateCompanyAsync(owner);
         var callerCompany = await CreateCompanyAsync(caller);
+        await caller.AddActiveOwnerMembershipAsync(callerCompany);
         await using (var db = fixture.CreateDbContext())
         {
             var membership = await db.CompanyMemberships.SingleAsync(item => item.CompanyId == callerCompany && item.UserId == caller.UserId);

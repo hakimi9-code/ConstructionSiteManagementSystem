@@ -15,9 +15,9 @@ public sealed class PostgresCompanyListingTests(PostgresCompanyFixture fixture)
     public async Task PostgreSql_listing_includes_active_memberships_and_excludes_suspended_and_removed()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var activeId = await SeedMembershipAsync(testCase.UserId, "Active Listing Company", CompanyMembershipStatus.Active, CompanyRoleCodes.Owner);
-        await SeedMembershipAsync(testCase.UserId, "Suspended Listing Company", CompanyMembershipStatus.Suspended, CompanyRoleCodes.Admin);
-        await SeedMembershipAsync(testCase.UserId, "Removed Listing Company", CompanyMembershipStatus.Removed, CompanyRoleCodes.Admin);
+        var activeId = await SeedMembershipAsync(testCase, "Active Listing Company", CompanyMembershipStatus.Active, CompanyRoleCodes.Owner);
+        await SeedMembershipAsync(testCase, "Suspended Listing Company", CompanyMembershipStatus.Suspended, CompanyRoleCodes.Admin);
+        await SeedMembershipAsync(testCase, "Removed Listing Company", CompanyMembershipStatus.Removed, CompanyRoleCodes.Admin);
 
         var response = await testCase.Client.GetAsync("/api/v1/companies");
         var results = await response.Content.ReadFromJsonAsync<JsonElement[]>();
@@ -33,9 +33,9 @@ public sealed class PostgresCompanyListingTests(PostgresCompanyFixture fixture)
     public async Task PostgreSql_listing_returns_multiple_companies_once_with_all_roles_and_stable_order()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var zuluId = await SeedMembershipAsync(testCase.UserId, "Zulu PostgreSQL Company", CompanyMembershipStatus.Active,
+        var zuluId = await SeedMembershipAsync(testCase, "Zulu PostgreSQL Company", CompanyMembershipStatus.Active,
             CompanyRoleCodes.Owner, CompanyRoleCodes.Admin);
-        var alphaId = await SeedMembershipAsync(testCase.UserId, "Alpha PostgreSQL Company", CompanyMembershipStatus.Active,
+        var alphaId = await SeedMembershipAsync(testCase, "Alpha PostgreSQL Company", CompanyMembershipStatus.Active,
             CompanyRoleCodes.Admin);
 
         var response = await testCase.Client.GetAsync("/api/v1/companies");
@@ -54,7 +54,7 @@ public sealed class PostgresCompanyListingTests(PostgresCompanyFixture fixture)
     {
         await using var caller = await PostgresCompanyTestCase.CreateAsync(fixture);
         await using var other = await PostgresCompanyTestCase.CreateAsync(fixture);
-        var otherCompanyId = await SeedMembershipAsync(other.UserId, "Other PostgreSQL Company",
+        var otherCompanyId = await SeedMembershipAsync(other, "Other PostgreSQL Company",
             CompanyMembershipStatus.Active, CompanyRoleCodes.Owner);
 
         var response = await caller.Client.GetAsync($"/api/v1/companies?userId={other.UserId:D}");
@@ -67,12 +67,13 @@ public sealed class PostgresCompanyListingTests(PostgresCompanyFixture fixture)
     }
 
     private async Task<Guid> SeedMembershipAsync(
-        Guid userId,
+        PostgresCompanyTestCase testCase,
         string name,
         CompanyMembershipStatus status,
         params string[] roleCodes)
     {
         await using var db = fixture.CreateDbContext();
+        var userId = testCase.UserId;
         var companyId = Guid.NewGuid();
         var membership = new CompanyMembership
         {
@@ -100,6 +101,21 @@ public sealed class PostgresCompanyListingTests(PostgresCompanyFixture fixture)
                 CompanyRoleCode = roleCode,
                 AssignedByUserId = userId
             });
+        if (status != CompanyMembershipStatus.Active || !roleCodes.Contains(CompanyRoleCodes.Owner))
+        {
+            var ownerUserId = await testCase.CreateAdditionalUserIdAsync();
+            var ownerMembershipId = Guid.NewGuid();
+            db.CompanyMemberships.Add(new CompanyMembership
+            {
+                Id = ownerMembershipId, CompanyId = companyId, UserId = ownerUserId,
+                Status = CompanyMembershipStatus.Active, JoinedAtUtc = membership.JoinedAtUtc
+            });
+            db.CompanyMembershipRoles.Add(new CompanyMembershipRole
+            {
+                CompanyId = companyId, CompanyMembershipId = ownerMembershipId,
+                CompanyRoleCode = CompanyRoleCodes.Owner, AssignedByUserId = userId
+            });
+        }
         await db.SaveChangesAsync();
         return companyId;
     }

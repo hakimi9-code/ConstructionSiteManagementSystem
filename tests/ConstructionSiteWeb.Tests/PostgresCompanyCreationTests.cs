@@ -101,9 +101,11 @@ public sealed class PostgresCompanyCreationTests(PostgresCompanyFixture fixture)
         Assert.NotEqual(retryId, seededCompanyId);
         var generator = new SequenceCompanyIdSlugCandidateGenerator(collidingId, retryId);
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture, generator);
+        var collisionOwnerId = await testCase.CreateAdditionalUserIdAsync();
         var collisionSlug = CompanyCreationService.CreateSlug("North Build", collidingId);
         await using (var db = fixture.CreateDbContext())
         {
+            var membershipId = Guid.NewGuid();
             db.Companies.Add(new Company
             {
                 Id = seededCompanyId,
@@ -112,6 +114,16 @@ public sealed class PostgresCompanyCreationTests(PostgresCompanyFixture fixture)
                 Slug = collisionSlug,
                 DefaultTimeZone = "Africa/Addis_Ababa",
                 CreatedByUserId = testCase.UserId
+            });
+            db.CompanyMemberships.Add(new CompanyMembership
+            {
+                Id = membershipId, CompanyId = seededCompanyId, UserId = collisionOwnerId,
+                Status = CompanyMembershipStatus.Active
+            });
+            db.CompanyMembershipRoles.Add(new CompanyMembershipRole
+            {
+                CompanyId = seededCompanyId, CompanyMembershipId = membershipId,
+                CompanyRoleCode = CompanyRoleCodes.Owner, AssignedByUserId = testCase.UserId
             });
             await db.SaveChangesAsync();
         }
@@ -122,9 +134,11 @@ public sealed class PostgresCompanyCreationTests(PostgresCompanyFixture fixture)
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(retryId, body.GetProperty("id").GetGuid());
         Assert.Equal(CompanyCreationService.CreateSlug("North Build", retryId), body.GetProperty("slug").GetString());
-        AssertCounts(fixture, testCase.UserId, companyCount: 2, membershipCount: 1, ownerCount: 1, idempotencyCount: 1);
+        AssertCounts(fixture, testCase.UserId, companyCount: 2, membershipCount: 1, ownerCount: 2, idempotencyCount: 1);
         await using var verify = fixture.CreateDbContext();
-        Assert.False(await verify.CompanyMemberships.AnyAsync(item => item.CompanyId == seededCompanyId));
+        Assert.Equal(1, await verify.CompanyMemberships.CountAsync(item => item.CompanyId == seededCompanyId && item.UserId == collisionOwnerId && item.Status == CompanyMembershipStatus.Active));
+        Assert.Equal([CompanyRoleCodes.Owner], await verify.CompanyMembershipRoles.Where(item => item.CompanyId == seededCompanyId)
+            .Select(item => item.CompanyRoleCode).ToArrayAsync());
         Assert.False(await verify.CompanyCreationIdempotencyRecords.AnyAsync(item => item.CompanyId == seededCompanyId));
         var seededCompany = await verify.Companies.SingleAsync(item => item.Id == seededCompanyId);
         Assert.Equal("Existing Collision", seededCompany.Name);
