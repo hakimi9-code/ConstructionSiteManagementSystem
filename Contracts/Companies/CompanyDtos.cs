@@ -54,6 +54,12 @@ public sealed record TransferCompanyOwnershipResponse(
     Guid PreviousOwnerMembershipId,
     Guid NewOwnerMembershipId);
 
+public sealed record CompanyMembershipManagementResponse(
+    Guid CompanyId,
+    Guid MembershipId,
+    CompanyMembershipStatus Status,
+    IReadOnlyList<string> RoleCodes);
+
 public sealed record CompanyMembersPageResponse(
     int Page,
     int PageSize,

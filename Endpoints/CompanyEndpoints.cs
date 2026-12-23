@@ -45,6 +45,14 @@ public static class CompanyEndpoints
             .RequireAuthorization()
             .MapPost("/{companyId}/ownership-transfer", TransferOwnershipAsync)
             .AddEndpointFilter<AntiforgeryEndpointFilter>();
+
+        var memberManagement = routes.MapGroup("/api/v1/companies/{companyId}/members/{membershipId}")
+            .RequireAuthorization()
+            .AddEndpointFilter<AntiforgeryEndpointFilter>();
+        memberManagement.MapPost("/promote-admin", PromoteToAdminAsync);
+        memberManagement.MapPost("/demote-admin", DemoteToMemberAsync);
+        memberManagement.MapPost("/suspend", SuspendMemberAsync);
+        memberManagement.MapPost("/remove", RemoveMemberAsync);
         return routes;
     }
 
@@ -78,6 +86,61 @@ public static class CompanyEndpoints
             _ => Results.Problem(
                 title: "Ownership transfer failed",
                 detail: "The ownership transfer could not be completed.",
+                statusCode: StatusCodes.Status500InternalServerError)
+        };
+    }
+
+    private static Task<IResult> PromoteToAdminAsync(
+        string companyId, string membershipId, HttpContext context,
+        ICompanyMembershipManagementService memberships, CancellationToken cancellationToken) =>
+        ManageMembershipAsync(companyId, membershipId, context, memberships,
+            memberships.PromoteToAdminAsync, cancellationToken);
+
+    private static Task<IResult> DemoteToMemberAsync(
+        string companyId, string membershipId, HttpContext context,
+        ICompanyMembershipManagementService memberships, CancellationToken cancellationToken) =>
+        ManageMembershipAsync(companyId, membershipId, context, memberships,
+            memberships.DemoteToMemberAsync, cancellationToken);
+
+    private static Task<IResult> SuspendMemberAsync(
+        string companyId, string membershipId, HttpContext context,
+        ICompanyMembershipManagementService memberships, CancellationToken cancellationToken) =>
+        ManageMembershipAsync(companyId, membershipId, context, memberships,
+            memberships.SuspendOrdinaryMemberAsync, cancellationToken);
+
+    private static Task<IResult> RemoveMemberAsync(
+        string companyId, string membershipId, HttpContext context,
+        ICompanyMembershipManagementService memberships, CancellationToken cancellationToken) =>
+        ManageMembershipAsync(companyId, membershipId, context, memberships,
+            memberships.RemoveOrdinaryMemberAsync, cancellationToken);
+
+    private static async Task<IResult> ManageMembershipAsync(
+        string companyId,
+        string membershipId,
+        HttpContext context,
+        ICompanyMembershipManagementService memberships,
+        Func<Guid, Guid, Guid, CancellationToken, Task<CompanyMembershipManagementResult>> operation,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(companyId, out var parsedCompanyId) ||
+            !Guid.TryParse(membershipId, out var parsedMembershipId))
+            return Results.NotFound();
+
+        var userIdText = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userIdText, out var userId)) return Results.Unauthorized();
+
+        var result = await operation(userId, parsedCompanyId, parsedMembershipId, cancellationToken);
+        return result.Outcome switch
+        {
+            CompanyMembershipManagementOutcome.Updated => Results.Ok(result.Membership),
+            CompanyMembershipManagementOutcome.NotFound => Results.NotFound(),
+            CompanyMembershipManagementOutcome.TemporarilyUnavailable => Results.Problem(
+                title: "Membership change unavailable",
+                detail: "The membership change could not be completed. Retry the request.",
+                statusCode: StatusCodes.Status503ServiceUnavailable),
+            _ => Results.Problem(
+                title: "Membership change failed",
+                detail: "The membership change could not be completed.",
                 statusCode: StatusCodes.Status500InternalServerError)
         };
     }
