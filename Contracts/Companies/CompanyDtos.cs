@@ -47,6 +47,13 @@ public sealed record UpdateCompanyRequest(
     string? Address,
     uint? ConcurrencyToken);
 
+public sealed record TransferCompanyOwnershipRequest(Guid RecipientMembershipId);
+
+public sealed record TransferCompanyOwnershipResponse(
+    Guid CompanyId,
+    Guid PreviousOwnerMembershipId,
+    Guid NewOwnerMembershipId);
+
 public sealed record CompanyMembersPageResponse(
     int Page,
     int PageSize,

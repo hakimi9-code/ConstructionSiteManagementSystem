@@ -73,6 +73,7 @@ builder.Services.AddScoped<ICompanyCreationService, CompanyCreationService>();
 builder.Services.AddScoped<ICompanyAccessService, CompanyAccessService>();
 builder.Services.AddScoped<ICompanyPermissionEvaluator, CompanyPermissionEvaluator>();
 builder.Services.AddScoped<ICompanyProfileService, CompanyProfileService>();
+builder.Services.AddScoped<ICompanyOwnershipTransferService, CompanyOwnershipTransferService>();
 builder.Services.AddScoped<ICompanyInvitationService, CompanyInvitationService>();
 builder.Services.AddScoped<ICompanyInvitationAcceptanceService, CompanyInvitationAcceptanceService>();
 builder.Services.AddSingleton<ICompanyIdSlugCandidateGenerator, SecureCompanyIdSlugCandidateGenerator>();

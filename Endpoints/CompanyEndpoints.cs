@@ -40,7 +40,46 @@ public static class CompanyEndpoints
             .RequireAuthorization()
             .MapPost("/{companyId}/invitations", CreateInvitationAsync)
             .AddEndpointFilter<AntiforgeryEndpointFilter>();
+
+        routes.MapGroup("/api/v1/companies")
+            .RequireAuthorization()
+            .MapPost("/{companyId}/ownership-transfer", TransferOwnershipAsync)
+            .AddEndpointFilter<AntiforgeryEndpointFilter>();
         return routes;
+    }
+
+    private static async Task<IResult> TransferOwnershipAsync(
+        string companyId,
+        TransferCompanyOwnershipRequest request,
+        HttpContext context,
+        ICompanyOwnershipTransferService ownership,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(companyId, out var parsedCompanyId)) return Results.NotFound();
+        if (request.RecipientMembershipId == Guid.Empty)
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["RecipientMembershipId"] = ["A recipient membership ID is required."]
+            });
+
+        var userIdText = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userIdText, out var userId)) return Results.Unauthorized();
+
+        var result = await ownership.TransferAsync(
+            userId, parsedCompanyId, request.RecipientMembershipId, cancellationToken);
+        return result.Outcome switch
+        {
+            CompanyOwnershipTransferOutcome.Transferred => Results.Ok(result.Transfer),
+            CompanyOwnershipTransferOutcome.NotFound => Results.NotFound(),
+            CompanyOwnershipTransferOutcome.TemporarilyUnavailable => Results.Problem(
+                title: "Ownership transfer unavailable",
+                detail: "The ownership transfer could not be completed. Retry the request.",
+                statusCode: StatusCodes.Status503ServiceUnavailable),
+            _ => Results.Problem(
+                title: "Ownership transfer failed",
+                detail: "The ownership transfer could not be completed.",
+                statusCode: StatusCodes.Status500InternalServerError)
+        };
     }
 
     private static async Task<IResult> ListAsync(
