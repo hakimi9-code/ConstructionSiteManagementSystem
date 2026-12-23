@@ -16,6 +16,14 @@ public enum ProjectAccessMode
     CompanyMembers
 }
 
+public enum ProjectWorkerStatus
+{
+    Active,
+    OnLeave,
+    Unavailable,
+    Terminated
+}
+
 public static class ProjectRoleCodes
 {
     public const string ProjectMember = "ProjectMember";
@@ -33,6 +41,7 @@ public static class ProjectPermissionCodes
     public const string InventoryManage = "project.inventory.manage";
     public const string EquipmentManage = "project.equipment.manage";
     public const string NotificationsRead = "project.notifications.read";
+    public const string WorkersManage = "project.workers.manage";
 }
 
 public class Project
@@ -91,6 +100,44 @@ public class Project
     public ICollection<ProjectMembership> Memberships { get; set; } = new List<ProjectMembership>();
 
     public ICollection<ProjectTask> Tasks { get; set; } = new List<ProjectTask>();
+
+    public ICollection<ProjectWorker> Workers { get; set; } = new List<ProjectWorker>();
+}
+
+public class ProjectWorker
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid CompanyId { get; set; }
+
+    public Guid ProjectId { get; set; }
+
+    [Required]
+    [MaxLength(150)]
+    public string FullName { get; set; } = string.Empty;
+
+    [MaxLength(32)]
+    public string? PhoneNumber { get; set; }
+
+    [MaxLength(254)]
+    public string? EmailAddress { get; set; }
+
+    [Required]
+    [MaxLength(100)]
+    public string JobTitle { get; set; } = string.Empty;
+
+    public ProjectWorkerStatus Status { get; set; } = ProjectWorkerStatus.Active;
+
+    [MaxLength(1000)]
+    public string? Notes { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime? ArchivedAtUtc { get; set; }
+
+    public Project Project { get; set; } = null!;
 }
 
 public class ProjectTask

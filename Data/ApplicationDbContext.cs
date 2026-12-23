@@ -26,6 +26,7 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
     public DbSet<CompanyRolePermission> CompanyRolePermissions => Set<CompanyRolePermission>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectTask> ProjectTasks => Set<ProjectTask>();
+    public DbSet<ProjectWorker> ProjectWorkers => Set<ProjectWorker>();
     public DbSet<ProjectRoleDefinition> ProjectRoleDefinitions => Set<ProjectRoleDefinition>();
     public DbSet<ProjectMembership> ProjectMemberships => Set<ProjectMembership>();
     public DbSet<ProjectRolePermission> ProjectRolePermissions => Set<ProjectRolePermission>();
@@ -357,7 +358,8 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
                 new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0C"), Code = ProjectPermissionCodes.TasksManage, Description = "Manage project tasks.", Scope = PermissionScope.Project },
                 new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0D"), Code = ProjectPermissionCodes.InventoryManage, Description = "Manage project inventory.", Scope = PermissionScope.Project },
                 new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0E"), Code = ProjectPermissionCodes.EquipmentManage, Description = "Manage project equipment.", Scope = PermissionScope.Project },
-                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0F"), Code = ProjectPermissionCodes.NotificationsRead, Description = "Read project notifications.", Scope = PermissionScope.Project });
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0F"), Code = ProjectPermissionCodes.NotificationsRead, Description = "Read project notifications.", Scope = PermissionScope.Project },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA10"), Code = ProjectPermissionCodes.WorkersManage, Description = "Manage operational workers assigned to projects.", Scope = PermissionScope.Project });
         });
 
         modelBuilder.Entity<CompanyRolePermission>(entity =>
@@ -556,7 +558,8 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
                 new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0C"), Scope = PermissionScope.Project },
                 new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0D"), Scope = PermissionScope.Project },
                 new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0E"), Scope = PermissionScope.Project },
-                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0F"), Scope = PermissionScope.Project });
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0F"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA10"), Scope = PermissionScope.Project });
         });
 
         modelBuilder.Entity<ProjectTask>(entity =>
@@ -598,6 +601,35 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
             entity.HasIndex(task => new { task.CompanyId, task.ProjectId, task.Priority });
             entity.HasIndex(task => new { task.CompanyId, task.ProjectId, task.AssigneeCompanyMembershipId });
             entity.HasIndex(task => task.DueAtUtc);
+        });
+
+        modelBuilder.Entity<ProjectWorker>(entity =>
+        {
+            entity.HasKey(worker => worker.Id);
+            entity.Property(worker => worker.FullName).HasMaxLength(150).IsRequired();
+            entity.Property(worker => worker.PhoneNumber).HasMaxLength(32);
+            entity.Property(worker => worker.EmailAddress).HasMaxLength(254);
+            entity.Property(worker => worker.JobTitle).HasMaxLength(100).IsRequired();
+            entity.Property(worker => worker.Status).HasConversion<string>().HasMaxLength(20)
+                .HasDefaultValue(ProjectWorkerStatus.Active).IsRequired();
+            entity.Property(worker => worker.Notes).HasMaxLength(1000);
+            entity.Property(worker => worker.CreatedAtUtc).HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
+            entity.Property(worker => worker.UpdatedAtUtc).HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
+            entity.Property(worker => worker.ArchivedAtUtc).HasColumnType("timestamp with time zone");
+            entity.ToTable(table => table.HasCheckConstraint("CK_ProjectWorkers_Status",
+                "\"Status\" IN ('Active', 'OnLeave', 'Unavailable', 'Terminated')"));
+            entity.HasOne(worker => worker.Project)
+                .WithMany(project => project.Workers)
+                .HasForeignKey(worker => new { worker.CompanyId, worker.ProjectId })
+                .HasPrincipalKey(project => new { project.CompanyId, project.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(worker => new { worker.CompanyId, worker.ProjectId, worker.Status });
+            entity.HasIndex(worker => new { worker.CompanyId, worker.ProjectId, worker.FullName });
+            entity.HasIndex(worker => new { worker.CompanyId, worker.ProjectId, worker.JobTitle });
+            entity.HasIndex(worker => new { worker.CompanyId, worker.ProjectId, worker.EmailAddress })
+                .IsUnique().HasFilter("\"EmailAddress\" IS NOT NULL AND \"ArchivedAtUtc\" IS NULL");
         });
 
     }

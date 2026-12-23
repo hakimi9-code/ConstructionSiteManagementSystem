@@ -655,6 +655,13 @@ namespace ConstructionSiteWeb.Migrations
                             Code = "project.notifications.read",
                             Description = "Read project notifications.",
                             Scope = "Project"
+                        },
+                        new
+                        {
+                            Id = new Guid("96b46b90-5ae9-4fb5-8d12-1d6b8ef7aa10"),
+                            Code = "project.workers.manage",
+                            Description = "Manage operational workers assigned to projects.",
+                            Scope = "Project"
                         });
                 });
 
@@ -904,6 +911,12 @@ namespace ConstructionSiteWeb.Migrations
                             ProjectRoleCode = "ProjectManager",
                             PermissionId = new Guid("96b46b90-5ae9-4fb5-8d12-1d6b8ef7aa0f"),
                             Scope = "Project"
+                        },
+                        new
+                        {
+                            ProjectRoleCode = "ProjectManager",
+                            PermissionId = new Guid("96b46b90-5ae9-4fb5-8d12-1d6b8ef7aa10"),
+                            Scope = "Project"
                         });
                 });
 
@@ -978,11 +991,83 @@ namespace ConstructionSiteWeb.Migrations
 
                     b.ToTable("ProjectTasks", t =>
                         {
+                            t.HasCheckConstraint("CK_ProjectTasks_CompletedAtUtc", "(\"Status\" = 'Completed' AND \"CompletedAtUtc\" IS NOT NULL) OR (\"Status\" <> 'Completed' AND \"CompletedAtUtc\" IS NULL)");
+
                             t.HasCheckConstraint("CK_ProjectTasks_Priority", "\"Priority\" IN ('Low', 'Medium', 'High')");
 
                             t.HasCheckConstraint("CK_ProjectTasks_Status", "\"Status\" IN ('Pending', 'InProgress', 'Completed')");
+                        });
+                });
 
-                            t.HasCheckConstraint("CK_ProjectTasks_CompletedAtUtc", "(\"Status\" = 'Completed' AND \"CompletedAtUtc\" IS NOT NULL) OR (\"Status\" <> 'Completed' AND \"CompletedAtUtc\" IS NULL)");
+            modelBuilder.Entity("ConstructionSite.ProjectWorker", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ArchivedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("EmailAddress")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("JobTitle")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Active");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "ProjectId", "EmailAddress")
+                        .IsUnique()
+                        .HasFilter("\"EmailAddress\" IS NOT NULL AND \"ArchivedAtUtc\" IS NULL");
+
+                    b.HasIndex("CompanyId", "ProjectId", "FullName");
+
+                    b.HasIndex("CompanyId", "ProjectId", "JobTitle");
+
+                    b.HasIndex("CompanyId", "ProjectId", "Status");
+
+                    b.ToTable("ProjectWorkers", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectWorkers_Status", "\"Status\" IN ('Active', 'OnLeave', 'Unavailable', 'Terminated')");
                         });
                 });
 
@@ -1378,6 +1463,18 @@ namespace ConstructionSiteWeb.Migrations
                     b.Navigation("Project");
                 });
 
+            modelBuilder.Entity("ConstructionSite.ProjectWorker", b =>
+                {
+                    b.HasOne("ConstructionSite.Project", "Project")
+                        .WithMany("Workers")
+                        .HasForeignKey("CompanyId", "ProjectId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("ConstructionSite.Site", b =>
                 {
                     b.HasOne("ConstructionSite.Company", "Company")
@@ -1473,6 +1570,8 @@ namespace ConstructionSiteWeb.Migrations
                     b.Navigation("Memberships");
 
                     b.Navigation("Tasks");
+
+                    b.Navigation("Workers");
                 });
 
             modelBuilder.Entity("ConstructionSite.ProjectRoleDefinition", b =>
