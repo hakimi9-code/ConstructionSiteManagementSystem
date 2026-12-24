@@ -33,6 +33,7 @@ public enum ProjectMaterialMovementType
 
 public enum ProjectEquipmentStatus { Available, InUse, UnderMaintenance, Retired }
 public enum ProjectEquipmentCondition { New, Good, Fair, Poor, Damaged }
+public enum ProjectExpenseCategory { Materials, Labor, Equipment, Transportation, Fuel, Accommodation, Subcontractor, Other }
 
 public static class ProjectRoleCodes
 {
@@ -50,6 +51,7 @@ public static class ProjectPermissionCodes
     public const string TasksManage = "project.tasks.manage";
     public const string InventoryManage = "project.inventory.manage";
     public const string EquipmentManage = "project.equipment.manage";
+    public const string ExpensesManage = "project.expenses.manage";
     public const string NotificationsRead = "project.notifications.read";
     public const string WorkersManage = "project.workers.manage";
 }
@@ -115,6 +117,25 @@ public class Project
 
     public ICollection<ProjectMaterial> Materials { get; set; } = new List<ProjectMaterial>();
     public ICollection<ProjectEquipment> Equipment { get; set; } = new List<ProjectEquipment>();
+    public ICollection<ProjectExpense> Expenses { get; set; } = new List<ProjectExpense>();
+}
+
+public class ProjectExpense
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CompanyId { get; set; }
+    public Guid ProjectId { get; set; }
+    [Required, MaxLength(500)] public string Description { get; set; } = string.Empty;
+    public ProjectExpenseCategory Category { get; set; }
+    public decimal Amount { get; set; }
+    [Required, MaxLength(3)] public string CurrencyCode { get; set; } = "ETB";
+    public DateOnly ExpenseDate { get; set; }
+    [MaxLength(150)] public string? SupplierName { get; set; }
+    [MaxLength(254)] public string? SupplierContact { get; set; }
+    [MaxLength(1000)] public string? Notes { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public Project Project { get; set; } = null!;
 }
 
 public class ProjectEquipment

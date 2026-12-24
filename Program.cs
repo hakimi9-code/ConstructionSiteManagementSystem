@@ -81,6 +81,7 @@ builder.Services.AddScoped<IProjectTaskService, ProjectTaskService>();
 builder.Services.AddScoped<IProjectWorkerService, ProjectWorkerService>();
 builder.Services.AddScoped<IProjectMaterialService, ProjectMaterialService>();
 builder.Services.AddScoped<IProjectEquipmentService, ProjectEquipmentService>();
+builder.Services.AddScoped<IProjectExpenseService, ProjectExpenseService>();
 builder.Services.AddScoped<ICompanyInvitationService, CompanyInvitationService>();
 builder.Services.AddScoped<ICompanyInvitationAcceptanceService, CompanyInvitationAcceptanceService>();
 builder.Services.AddSingleton<ICompanyIdSlugCandidateGenerator, SecureCompanyIdSlugCandidateGenerator>();
@@ -103,6 +104,7 @@ app.MapProjectTaskEndpoints();
 app.MapProjectWorkerEndpoints();
 app.MapProjectMaterialEndpoints();
 app.MapProjectEquipmentEndpoints();
+app.MapProjectExpenseEndpoints();
 app.MapInvitationEndpoints();
 // Legacy JSON-backed operational routes have been intentionally unmapped. They
 // are global, unscoped, and not safe for a multi-tenant authenticated product.

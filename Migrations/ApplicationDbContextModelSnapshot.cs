@@ -651,6 +651,13 @@ namespace ConstructionSiteWeb.Migrations
                         },
                         new
                         {
+                            Id = new Guid("96b46b90-5ae9-4fb5-8d12-1d6b8ef7aa11"),
+                            Code = "project.expenses.manage",
+                            Description = "Manage project expenses.",
+                            Scope = "Project"
+                        },
+                        new
+                        {
                             Id = new Guid("96b46b90-5ae9-4fb5-8d12-1d6b8ef7aa0f"),
                             Code = "project.notifications.read",
                             Description = "Read project notifications.",
@@ -921,6 +928,82 @@ namespace ConstructionSiteWeb.Migrations
                     b.ToTable("ProjectEquipmentMaintenance", t =>
                         {
                             t.HasCheckConstraint("CK_ProjectEquipmentMaintenance_Cost", "\"Cost\" IS NULL OR \"Cost\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("ConstructionSite.ProjectExpense", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasDefaultValue("ETB");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateOnly>("ExpenseDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SupplierContact")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("SupplierName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("CompanyId", "ProjectId", "Id");
+
+                    b.HasIndex("CompanyId", "ProjectId", "Category", "ExpenseDate");
+
+                    b.HasIndex("CompanyId", "ProjectId", "ExpenseDate", "Id");
+
+                    b.ToTable("ProjectExpenses", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectExpenses_Amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_ProjectExpenses_Category", "\"Category\" IN ('Materials', 'Labor', 'Equipment', 'Transportation', 'Fuel', 'Accommodation', 'Subcontractor', 'Other')");
+
+                            t.HasCheckConstraint("CK_ProjectExpenses_Currency", "\"CurrencyCode\" ~ '^[A-Z]{3}$'");
                         });
                 });
 
@@ -1269,6 +1352,12 @@ namespace ConstructionSiteWeb.Migrations
                         {
                             ProjectRoleCode = "ProjectManager",
                             PermissionId = new Guid("96b46b90-5ae9-4fb5-8d12-1d6b8ef7aa0e"),
+                            Scope = "Project"
+                        },
+                        new
+                        {
+                            ProjectRoleCode = "ProjectManager",
+                            PermissionId = new Guid("96b46b90-5ae9-4fb5-8d12-1d6b8ef7aa11"),
                             Scope = "Project"
                         },
                         new
@@ -1789,6 +1878,18 @@ namespace ConstructionSiteWeb.Migrations
                     b.Navigation("Equipment");
                 });
 
+            modelBuilder.Entity("ConstructionSite.ProjectExpense", b =>
+                {
+                    b.HasOne("ConstructionSite.Project", "Project")
+                        .WithMany("Expenses")
+                        .HasForeignKey("CompanyId", "ProjectId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("ConstructionSite.ProjectMaterial", b =>
                 {
                     b.HasOne("ConstructionSite.Project", "Project")
@@ -2011,6 +2112,8 @@ namespace ConstructionSiteWeb.Migrations
             modelBuilder.Entity("ConstructionSite.Project", b =>
                 {
                     b.Navigation("Equipment");
+
+                    b.Navigation("Expenses");
 
                     b.Navigation("Materials");
 

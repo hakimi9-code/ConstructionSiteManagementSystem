@@ -32,6 +32,7 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
     public DbSet<ProjectEquipment> ProjectEquipment => Set<ProjectEquipment>();
     public DbSet<ProjectEquipmentAssignment> ProjectEquipmentAssignments => Set<ProjectEquipmentAssignment>();
     public DbSet<ProjectEquipmentMaintenance> ProjectEquipmentMaintenance => Set<ProjectEquipmentMaintenance>();
+    public DbSet<ProjectExpense> ProjectExpenses => Set<ProjectExpense>();
     public DbSet<ProjectRoleDefinition> ProjectRoleDefinitions => Set<ProjectRoleDefinition>();
     public DbSet<ProjectMembership> ProjectMemberships => Set<ProjectMembership>();
     public DbSet<ProjectRolePermission> ProjectRolePermissions => Set<ProjectRolePermission>();
@@ -363,6 +364,7 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
                 new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0C"), Code = ProjectPermissionCodes.TasksManage, Description = "Manage project tasks.", Scope = PermissionScope.Project },
                 new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0D"), Code = ProjectPermissionCodes.InventoryManage, Description = "Manage project inventory.", Scope = PermissionScope.Project },
                 new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0E"), Code = ProjectPermissionCodes.EquipmentManage, Description = "Manage project equipment.", Scope = PermissionScope.Project },
+                new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA11"), Code = ProjectPermissionCodes.ExpensesManage, Description = "Manage project expenses.", Scope = PermissionScope.Project },
                 new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0F"), Code = ProjectPermissionCodes.NotificationsRead, Description = "Read project notifications.", Scope = PermissionScope.Project },
                 new Permission { Id = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA10"), Code = ProjectPermissionCodes.WorkersManage, Description = "Manage operational workers assigned to projects.", Scope = PermissionScope.Project });
         });
@@ -563,6 +565,7 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
                 new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0C"), Scope = PermissionScope.Project },
                 new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0D"), Scope = PermissionScope.Project },
                 new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0E"), Scope = PermissionScope.Project },
+                new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA11"), Scope = PermissionScope.Project },
                 new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA0F"), Scope = PermissionScope.Project },
                 new ProjectRolePermission { ProjectRoleCode = ProjectRoleCodes.ProjectManager, PermissionId = new Guid("96B46B90-5AE9-4FB5-8D12-1D6B8EF7AA10"), Scope = PermissionScope.Project });
         });
@@ -747,6 +750,33 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
             entity.ToTable(table => table.HasCheckConstraint("CK_ProjectEquipmentMaintenance_Cost", "\"Cost\" IS NULL OR \"Cost\" >= 0"));
             entity.HasOne(item => item.Equipment).WithMany(equipment => equipment.MaintenanceRecords).HasForeignKey(item => new { item.CompanyId, item.ProjectId, item.EquipmentId }).HasPrincipalKey(equipment => new { equipment.CompanyId, equipment.ProjectId, equipment.Id }).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(item => new { item.CompanyId, item.ProjectId, item.EquipmentId, item.MaintenanceDate });
+        });
+
+        modelBuilder.Entity<ProjectExpense>(entity =>
+        {
+            entity.HasKey(expense => expense.Id);
+            entity.HasAlternateKey(expense => new { expense.CompanyId, expense.ProjectId, expense.Id });
+            entity.Property(expense => expense.Description).HasMaxLength(500).IsRequired();
+            entity.Property(expense => expense.Category).HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(expense => expense.Amount).HasPrecision(18, 2).IsRequired();
+            entity.Property(expense => expense.CurrencyCode).HasMaxLength(3).HasDefaultValue("ETB").IsRequired();
+            entity.Property(expense => expense.ExpenseDate).HasColumnType("date").IsRequired();
+            entity.Property(expense => expense.SupplierName).HasMaxLength(150);
+            entity.Property(expense => expense.SupplierContact).HasMaxLength(254);
+            entity.Property(expense => expense.Notes).HasMaxLength(1000);
+            entity.Property(expense => expense.CreatedAtUtc).HasColumnType("timestamp with time zone").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
+            entity.Property(expense => expense.UpdatedAtUtc).HasColumnType("timestamp with time zone").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_ProjectExpenses_Amount", "\"Amount\" > 0");
+                table.HasCheckConstraint("CK_ProjectExpenses_Category", "\"Category\" IN ('Materials', 'Labor', 'Equipment', 'Transportation', 'Fuel', 'Accommodation', 'Subcontractor', 'Other')");
+                table.HasCheckConstraint("CK_ProjectExpenses_Currency", "\"CurrencyCode\" ~ '^[A-Z]{3}$'");
+            });
+            entity.HasOne(expense => expense.Project).WithMany(project => project.Expenses)
+                .HasForeignKey(expense => new { expense.CompanyId, expense.ProjectId })
+                .HasPrincipalKey(project => new { project.CompanyId, project.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(expense => new { expense.CompanyId, expense.ProjectId, expense.ExpenseDate, expense.Id });
+            entity.HasIndex(expense => new { expense.CompanyId, expense.ProjectId, expense.Category, expense.ExpenseDate });
         });
 
     }
