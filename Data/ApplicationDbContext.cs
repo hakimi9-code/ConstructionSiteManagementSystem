@@ -29,6 +29,9 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
     public DbSet<ProjectWorker> ProjectWorkers => Set<ProjectWorker>();
     public DbSet<ProjectMaterial> ProjectMaterials => Set<ProjectMaterial>();
     public DbSet<ProjectMaterialMovement> ProjectMaterialMovements => Set<ProjectMaterialMovement>();
+    public DbSet<ProjectEquipment> ProjectEquipment => Set<ProjectEquipment>();
+    public DbSet<ProjectEquipmentAssignment> ProjectEquipmentAssignments => Set<ProjectEquipmentAssignment>();
+    public DbSet<ProjectEquipmentMaintenance> ProjectEquipmentMaintenance => Set<ProjectEquipmentMaintenance>();
     public DbSet<ProjectRoleDefinition> ProjectRoleDefinitions => Set<ProjectRoleDefinition>();
     public DbSet<ProjectMembership> ProjectMemberships => Set<ProjectMembership>();
     public DbSet<ProjectRolePermission> ProjectRolePermissions => Set<ProjectRolePermission>();
@@ -697,6 +700,53 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
             entity.HasIndex(movement => new { movement.CompanyId, movement.ProjectId, movement.MaterialId, movement.CreatedAtUtc, movement.Id });
             entity.HasIndex(movement => new { movement.CompanyId, movement.ProjectId, movement.MaterialId, movement.SequenceNumber }).IsUnique();
             entity.HasIndex(movement => movement.ActorCompanyMembershipId);
+        });
+
+        modelBuilder.Entity<ProjectEquipment>(entity =>
+        {
+            entity.HasKey(item => item.Id);
+            entity.HasAlternateKey(item => new { item.CompanyId, item.ProjectId, item.Id });
+            entity.Property(item => item.Name).HasMaxLength(150).IsRequired();
+            entity.Property(item => item.Category).HasMaxLength(80).IsRequired();
+            entity.Property(item => item.Description).HasMaxLength(1000);
+            entity.Property(item => item.AssetIdentifier).HasMaxLength(120);
+            entity.Property(item => item.Manufacturer).HasMaxLength(120);
+            entity.Property(item => item.Model).HasMaxLength(120);
+            entity.Property(item => item.PurchaseCost).HasPrecision(18, 2);
+            entity.Property(item => item.Condition).HasConversion<string>().HasMaxLength(20);
+            entity.Property(item => item.Status).HasConversion<string>().HasMaxLength(24);
+            entity.Property(item => item.Notes).HasMaxLength(1000);
+            entity.Property(item => item.CreatedAtUtc).HasColumnType("timestamp with time zone").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property(item => item.UpdatedAtUtc).HasColumnType("timestamp with time zone").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property(item => item.ArchivedAtUtc).HasColumnType("timestamp with time zone");
+            entity.ToTable(table => { table.HasCheckConstraint("CK_ProjectEquipment_Cost", "\"PurchaseCost\" IS NULL OR \"PurchaseCost\" >= 0"); table.HasCheckConstraint("CK_ProjectEquipment_Status", "\"Status\" IN ('Available', 'InUse', 'UnderMaintenance', 'Retired')"); });
+            entity.HasOne(item => item.Project).WithMany(project => project.Equipment).HasForeignKey(item => new { item.CompanyId, item.ProjectId }).HasPrincipalKey(project => new { project.CompanyId, project.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.CompanyId, item.ProjectId, item.AssetIdentifier }).IsUnique().HasFilter("\"AssetIdentifier\" IS NOT NULL AND \"ArchivedAtUtc\" IS NULL");
+            entity.HasIndex(item => new { item.CompanyId, item.ProjectId, item.Status });
+        });
+        modelBuilder.Entity<ProjectEquipmentAssignment>(entity =>
+        {
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.AssignedAtUtc).HasColumnType("timestamp with time zone");
+            entity.Property(item => item.ReleasedAtUtc).HasColumnType("timestamp with time zone");
+            entity.HasOne(item => item.Equipment).WithMany(equipment => equipment.Assignments).HasForeignKey(item => new { item.CompanyId, item.ProjectId, item.EquipmentId }).HasPrincipalKey(equipment => new { equipment.CompanyId, equipment.ProjectId, equipment.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.Worker).WithMany().HasForeignKey(item => new { item.CompanyId, item.ProjectId, item.WorkerId }).HasPrincipalKey(worker => new { worker.CompanyId, worker.ProjectId, worker.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.CompanyId, item.ProjectId, item.EquipmentId }).IsUnique().HasFilter("\"ReleasedAtUtc\" IS NULL");
+            entity.HasIndex(item => new { item.CompanyId, item.ProjectId, item.WorkerId, item.AssignedAtUtc });
+        });
+        modelBuilder.Entity<ProjectEquipmentMaintenance>(entity =>
+        {
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Type).HasMaxLength(80).IsRequired();
+            entity.Property(item => item.Description).HasMaxLength(1000).IsRequired();
+            entity.Property(item => item.Cost).HasPrecision(18, 2);
+            entity.Property(item => item.ServiceProvider).HasMaxLength(150);
+            entity.Property(item => item.Notes).HasMaxLength(1000);
+            entity.Property(item => item.CreatedAtUtc).HasColumnType("timestamp with time zone");
+            entity.Property(item => item.CompletedAtUtc).HasColumnType("timestamp with time zone");
+            entity.ToTable(table => table.HasCheckConstraint("CK_ProjectEquipmentMaintenance_Cost", "\"Cost\" IS NULL OR \"Cost\" >= 0"));
+            entity.HasOne(item => item.Equipment).WithMany(equipment => equipment.MaintenanceRecords).HasForeignKey(item => new { item.CompanyId, item.ProjectId, item.EquipmentId }).HasPrincipalKey(equipment => new { equipment.CompanyId, equipment.ProjectId, equipment.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.CompanyId, item.ProjectId, item.EquipmentId, item.MaintenanceDate });
         });
 
     }

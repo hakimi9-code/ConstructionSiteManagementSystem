@@ -75,6 +75,10 @@ public sealed class PostgresCompanyFixture : IAsyncLifetime
 
         await using var db = CreateDbContext();
         await db.Database.MigrateAsync();
+        // An already-recorded migration is not re-run after its source changes.
+        // Refresh these test-database-only trigger functions so a persistent,
+        // dedicated test database uses the same cleanup gate as the migration.
+        await db.Database.ExecuteSqlRawAsync(EquipmentHistoryTriggerFunctions);
     }
 
     public ApplicationDbContext CreateDbContext()
@@ -96,6 +100,43 @@ public sealed class PostgresCompanyFixture : IAsyncLifetime
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
+
+    private const string EquipmentHistoryTriggerFunctions = """
+        CREATE OR REPLACE FUNCTION protect_project_equipment_assignment_history() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+            IF TG_OP = 'DELETE' AND current_database() = 'construction_platform_test' AND
+               current_setting('construction_site.equipment_cleanup_scope', true) IS NOT NULL AND
+               (OLD."CompanyId"::text || ':' || OLD."ProjectId"::text) = ANY(
+                   string_to_array(current_setting('construction_site.equipment_cleanup_scope', true), ',')) THEN
+                RETURN OLD;
+            END IF;
+            IF TG_OP = 'UPDATE' AND OLD."ReleasedAtUtc" IS NULL AND NEW."ReleasedAtUtc" IS NOT NULL AND
+               (to_jsonb(NEW) - 'ReleasedAtUtc') = (to_jsonb(OLD) - 'ReleasedAtUtc') THEN
+                RETURN NEW;
+            END IF;
+            RAISE EXCEPTION 'Equipment assignment history is immutable except for one release transition.'
+                USING ERRCODE = '55000';
+        END;
+        $$;
+        CREATE OR REPLACE FUNCTION protect_project_equipment_maintenance_history() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+            IF TG_OP = 'DELETE' AND current_database() = 'construction_platform_test' AND
+               current_setting('construction_site.equipment_cleanup_scope', true) IS NOT NULL AND
+               (OLD."CompanyId"::text || ':' || OLD."ProjectId"::text) = ANY(
+                   string_to_array(current_setting('construction_site.equipment_cleanup_scope', true), ',')) THEN
+                RETURN OLD;
+            END IF;
+            IF TG_OP = 'UPDATE' AND OLD."CompletedAtUtc" IS NULL AND NEW."CompletedAtUtc" IS NOT NULL AND
+               (to_jsonb(NEW) - 'CompletedAtUtc') = (to_jsonb(OLD) - 'CompletedAtUtc') THEN
+                RETURN NEW;
+            END IF;
+            RAISE EXCEPTION 'Equipment maintenance history is immutable except for one completion transition.'
+                USING ERRCODE = '55000';
+        END;
+        $$;
+        """;
 }
 
 public sealed class PostgresCompanyWebApplicationFactory(
@@ -380,9 +421,25 @@ public sealed class PostgresCompanyTestCase : IAsyncDisposable
             .Where(invitation => companyIds.Contains(invitation.CompanyId) || _createdInvitationIds.Contains(invitation.Id))
             .ExecuteDeleteAsync();
         var projectIds = await db.Projects.Where(project => companyIds.Contains(project.CompanyId)).Select(project => project.Id).ToListAsync();
+        var cleanupScopes = await db.Projects
+            .Where(project => companyIds.Contains(project.CompanyId))
+            .Select(project => new { project.CompanyId, project.Id })
+            .ToListAsync();
+        var cleanupScope = string.Join(',', cleanupScopes.Select(project => $"{project.CompanyId:D}:{project.Id:D}"));
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT set_config('construction_site.equipment_cleanup_scope', {cleanupScope}, true)");
         await db.ProjectTasks
             .Where(task => companyIds.Contains(task.CompanyId) || projectIds.Contains(task.ProjectId) ||
                            membershipIds.Contains(task.AssigneeCompanyMembershipId ?? Guid.Empty))
+            .ExecuteDeleteAsync();
+        await db.ProjectEquipmentAssignments
+            .Where(assignment => companyIds.Contains(assignment.CompanyId) || projectIds.Contains(assignment.ProjectId))
+            .ExecuteDeleteAsync();
+        await db.ProjectEquipmentMaintenance
+            .Where(record => companyIds.Contains(record.CompanyId) || projectIds.Contains(record.ProjectId))
+            .ExecuteDeleteAsync();
+        await db.ProjectEquipment
+            .Where(equipment => companyIds.Contains(equipment.CompanyId) || projectIds.Contains(equipment.ProjectId))
             .ExecuteDeleteAsync();
         await db.ProjectWorkers
             .Where(worker => companyIds.Contains(worker.CompanyId) || projectIds.Contains(worker.ProjectId))

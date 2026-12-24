@@ -31,6 +31,9 @@ public enum ProjectMaterialMovementType
     Adjustment
 }
 
+public enum ProjectEquipmentStatus { Available, InUse, UnderMaintenance, Retired }
+public enum ProjectEquipmentCondition { New, Good, Fair, Poor, Damaged }
+
 public static class ProjectRoleCodes
 {
     public const string ProjectMember = "ProjectMember";
@@ -111,6 +114,61 @@ public class Project
     public ICollection<ProjectWorker> Workers { get; set; } = new List<ProjectWorker>();
 
     public ICollection<ProjectMaterial> Materials { get; set; } = new List<ProjectMaterial>();
+    public ICollection<ProjectEquipment> Equipment { get; set; } = new List<ProjectEquipment>();
+}
+
+public class ProjectEquipment
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CompanyId { get; set; }
+    public Guid ProjectId { get; set; }
+    [Required, MaxLength(150)] public string Name { get; set; } = string.Empty;
+    [Required, MaxLength(80)] public string Category { get; set; } = string.Empty;
+    [MaxLength(1000)] public string? Description { get; set; }
+    [MaxLength(120)] public string? AssetIdentifier { get; set; }
+    [MaxLength(120)] public string? Manufacturer { get; set; }
+    [MaxLength(120)] public string? Model { get; set; }
+    public DateOnly? PurchaseDate { get; set; }
+    public decimal? PurchaseCost { get; set; }
+    public ProjectEquipmentCondition Condition { get; set; }
+    public ProjectEquipmentStatus Status { get; set; } = ProjectEquipmentStatus.Available;
+    [MaxLength(1000)] public string? Notes { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? ArchivedAtUtc { get; set; }
+    public Project Project { get; set; } = null!;
+    public ICollection<ProjectEquipmentAssignment> Assignments { get; set; } = new List<ProjectEquipmentAssignment>();
+    public ICollection<ProjectEquipmentMaintenance> MaintenanceRecords { get; set; } = new List<ProjectEquipmentMaintenance>();
+}
+
+public class ProjectEquipmentAssignment
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CompanyId { get; set; }
+    public Guid ProjectId { get; set; }
+    public Guid EquipmentId { get; set; }
+    public Guid WorkerId { get; set; }
+    public DateTime AssignedAtUtc { get; set; }
+    public DateTime? ReleasedAtUtc { get; set; }
+    public ProjectEquipment Equipment { get; set; } = null!;
+    public ProjectWorker Worker { get; set; } = null!;
+}
+
+public class ProjectEquipmentMaintenance
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CompanyId { get; set; }
+    public Guid ProjectId { get; set; }
+    public Guid EquipmentId { get; set; }
+    [Required, MaxLength(80)] public string Type { get; set; } = string.Empty;
+    [Required, MaxLength(1000)] public string Description { get; set; } = string.Empty;
+    public DateOnly MaintenanceDate { get; set; }
+    public decimal? Cost { get; set; }
+    [MaxLength(150)] public string? ServiceProvider { get; set; }
+    [MaxLength(1000)] public string? Notes { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public DateTime? CompletedAtUtc { get; set; }
+    public ProjectEquipment Equipment { get; set; } = null!;
 }
 
 public class ProjectMaterial
