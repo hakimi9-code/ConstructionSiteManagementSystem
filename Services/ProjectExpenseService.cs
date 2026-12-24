@@ -101,12 +101,45 @@ public sealed class ProjectExpenseService(ApplicationDbContext db, IProjectPermi
         if (!ProjectExpenseInputValidator.TryNormalize(request, out var input, out var errors)) return Invalid<ProjectExpenseResponse>(errors);
         await using var tx = await db.Database.BeginTransactionAsync(token);
         if (!await CanManageAsync(userId, companyId, projectId, token)) return Missing<ProjectExpenseResponse>();
-        var item = await db.ProjectExpenses.SingleOrDefaultAsync(expense => expense.CompanyId == companyId && expense.ProjectId == projectId && expense.Id == expenseId, token);
+        var item = await db.ProjectExpenses.FromSqlInterpolated($"SELECT * FROM \"ProjectExpenses\" WHERE \"CompanyId\"={companyId} AND \"ProjectId\"={projectId} AND \"Id\"={expenseId} FOR UPDATE").SingleOrDefaultAsync(token);
         if (item is null) return Missing<ProjectExpenseResponse>();
-        item.Description = input!.Description; item.Category = input.Category; item.Amount = input.Amount; item.CurrencyCode = input.CurrencyCode;
-        item.ExpenseDate = input.ExpenseDate; item.SupplierName = input.SupplierName; item.SupplierContact = input.SupplierContact;
-        item.Notes = input.Notes; item.UpdatedAtUtc = DateTime.UtcNow;
-        return await SaveAsync(tx, item, token);
+        var paymentRows = await db.ProjectExpensePayments.AsNoTracking().Where(payment => payment.CompanyId == companyId && payment.ProjectId == projectId && payment.ExpenseId == expenseId).ToListAsync(token);
+        var netPaid = paymentRows.Where(payment => payment.ReversesPaymentId is null).Sum(payment => payment.Amount) - paymentRows.Where(payment => payment.ReversesPaymentId is not null).Sum(payment => payment.Amount);
+        if (input!.Amount < netPaid || (paymentRows.Count > 0 && input.CurrencyCode != item.CurrencyCode))
+            return Invalid<ProjectExpenseResponse>(new Dictionary<string, string[]> { [nameof(request.Amount)] = ["Expense amount cannot be reduced below payments already recorded, and currency cannot change after a payment is recorded."] });
+        var now = DateTime.UtcNow;
+        try
+        {
+            // CurrencyCode participates in the composite principal key used to
+            // guarantee payment currency consistency. EF treats that key as
+            // immutable on tracked entities, so update the locked scoped row
+            // with ExecuteUpdate after checking that payment history permits it.
+            var changed = await db.ProjectExpenses.Where(expense => expense.CompanyId == companyId && expense.ProjectId == projectId && expense.Id == expenseId)
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(expense => expense.Description, input.Description)
+                    .SetProperty(expense => expense.Category, input.Category)
+                    .SetProperty(expense => expense.Amount, input.Amount)
+                    .SetProperty(expense => expense.CurrencyCode, input.CurrencyCode)
+                    .SetProperty(expense => expense.ExpenseDate, input.ExpenseDate)
+                    .SetProperty(expense => expense.SupplierName, input.SupplierName)
+                    .SetProperty(expense => expense.SupplierContact, input.SupplierContact)
+                    .SetProperty(expense => expense.Notes, input.Notes)
+                    .SetProperty(expense => expense.UpdatedAtUtc, now), token);
+            if (changed != 1) return Missing<ProjectExpenseResponse>();
+            var response = new ProjectExpenseResponse(item.Id, companyId, projectId, input.Description, input.Category,
+                input.Amount, input.CurrencyCode, input.ExpenseDate, input.SupplierName, input.SupplierContact,
+                input.Notes, item.CreatedAtUtc, now);
+            db.ChangeTracker.Clear();
+            await tx.CommitAsync(token);
+            return Success(response);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception exception)
+        {
+            db.ChangeTracker.Clear();
+            logger.LogWarning(exception, "Project expense update failed.");
+            return new(ProjectOperationOutcome.Failed);
+        }
     }
 
     private async Task<ProjectOperationResult<ProjectExpenseResponse>> SaveAsync(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx, ProjectExpense item, CancellationToken token)

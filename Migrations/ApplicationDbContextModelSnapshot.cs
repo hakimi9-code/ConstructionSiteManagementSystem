@@ -1007,6 +1007,87 @@ namespace ConstructionSiteWeb.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ConstructionSite.ProjectExpensePayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<Guid>("ExpenseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateOnly>("PaymentDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RecordedByMembershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("ReversalReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid?>("ReversesPaymentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordedByMembershipId");
+
+                    b.HasIndex("CompanyId", "RecordedByMembershipId");
+
+                    b.HasIndex("CompanyId", "ProjectId", "ExpenseId", "CurrencyCode");
+
+                    b.HasIndex("CompanyId", "ProjectId", "ExpenseId", "ReversesPaymentId")
+                        .IsUnique()
+                        .HasFilter("\"ReversesPaymentId\" IS NOT NULL");
+
+                    b.HasIndex("CompanyId", "ProjectId", "ExpenseId", "CreatedAtUtc", "Id");
+
+                    b.ToTable("ProjectExpensePayments", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectExpensePayments_Amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_ProjectExpensePayments_Currency", "\"CurrencyCode\" ~ '^[A-Z]{3}$'");
+
+                            t.HasCheckConstraint("CK_ProjectExpensePayments_Method", "\"PaymentMethod\" IN ('Cash', 'BankTransfer', 'MobileMoney', 'Cheque', 'Other')");
+
+                            t.HasCheckConstraint("CK_ProjectExpensePayments_Reversal", "(\"ReversesPaymentId\" IS NULL AND \"ReversalReason\" IS NULL) OR (\"ReversesPaymentId\" IS NOT NULL AND length(trim(\"ReversalReason\")) BETWEEN 1 AND 300)");
+                        });
+                });
+
             modelBuilder.Entity("ConstructionSite.ProjectMaterial", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1890,6 +1971,35 @@ namespace ConstructionSiteWeb.Migrations
                     b.Navigation("Project");
                 });
 
+            modelBuilder.Entity("ConstructionSite.ProjectExpensePayment", b =>
+                {
+                    b.HasOne("ConstructionSite.CompanyMembership", "RecordedByMembership")
+                        .WithMany()
+                        .HasForeignKey("CompanyId", "RecordedByMembershipId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ConstructionSite.ProjectExpense", "Expense")
+                        .WithMany("Payments")
+                        .HasForeignKey("CompanyId", "ProjectId", "ExpenseId", "CurrencyCode")
+                        .HasPrincipalKey("CompanyId", "ProjectId", "Id", "CurrencyCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ConstructionSite.ProjectExpensePayment", "ReversesPayment")
+                        .WithMany()
+                        .HasForeignKey("CompanyId", "ProjectId", "ExpenseId", "ReversesPaymentId")
+                        .HasPrincipalKey("CompanyId", "ProjectId", "ExpenseId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Expense");
+
+                    b.Navigation("RecordedByMembership");
+
+                    b.Navigation("ReversesPayment");
+                });
+
             modelBuilder.Entity("ConstructionSite.ProjectMaterial", b =>
                 {
                     b.HasOne("ConstructionSite.Project", "Project")
@@ -2129,6 +2239,11 @@ namespace ConstructionSiteWeb.Migrations
                     b.Navigation("Assignments");
 
                     b.Navigation("MaintenanceRecords");
+                });
+
+            modelBuilder.Entity("ConstructionSite.ProjectExpense", b =>
+                {
+                    b.Navigation("Payments");
                 });
 
             modelBuilder.Entity("ConstructionSite.ProjectMaterial", b =>

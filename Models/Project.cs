@@ -34,6 +34,8 @@ public enum ProjectMaterialMovementType
 public enum ProjectEquipmentStatus { Available, InUse, UnderMaintenance, Retired }
 public enum ProjectEquipmentCondition { New, Good, Fair, Poor, Damaged }
 public enum ProjectExpenseCategory { Materials, Labor, Equipment, Transportation, Fuel, Accommodation, Subcontractor, Other }
+public enum ProjectExpensePaymentMethod { Cash, BankTransfer, MobileMoney, Cheque, Other }
+public enum ProjectExpensePaymentStatus { Unpaid, PartiallyPaid, Paid, Reversed }
 
 public static class ProjectRoleCodes
 {
@@ -136,6 +138,28 @@ public class ProjectExpense
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
     public Project Project { get; set; } = null!;
+    public ICollection<ProjectExpensePayment> Payments { get; set; } = new List<ProjectExpensePayment>();
+}
+
+public class ProjectExpensePayment
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CompanyId { get; set; }
+    public Guid ProjectId { get; set; }
+    public Guid ExpenseId { get; set; }
+    public decimal Amount { get; set; }
+    [Required, MaxLength(3)] public string CurrencyCode { get; set; } = "ETB";
+    public DateOnly PaymentDate { get; set; }
+    public ProjectExpensePaymentMethod PaymentMethod { get; set; }
+    [MaxLength(120)] public string? Reference { get; set; }
+    [MaxLength(1000)] public string? Notes { get; set; }
+    public Guid RecordedByMembershipId { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public Guid? ReversesPaymentId { get; set; }
+    [MaxLength(300)] public string? ReversalReason { get; set; }
+    public ProjectExpense Expense { get; set; } = null!;
+    public CompanyMembership RecordedByMembership { get; set; } = null!;
+    public ProjectExpensePayment? ReversesPayment { get; set; }
 }
 
 public class ProjectEquipment

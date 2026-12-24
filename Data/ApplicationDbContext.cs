@@ -33,6 +33,7 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
     public DbSet<ProjectEquipmentAssignment> ProjectEquipmentAssignments => Set<ProjectEquipmentAssignment>();
     public DbSet<ProjectEquipmentMaintenance> ProjectEquipmentMaintenance => Set<ProjectEquipmentMaintenance>();
     public DbSet<ProjectExpense> ProjectExpenses => Set<ProjectExpense>();
+    public DbSet<ProjectExpensePayment> ProjectExpensePayments => Set<ProjectExpensePayment>();
     public DbSet<ProjectRoleDefinition> ProjectRoleDefinitions => Set<ProjectRoleDefinition>();
     public DbSet<ProjectMembership> ProjectMemberships => Set<ProjectMembership>();
     public DbSet<ProjectRolePermission> ProjectRolePermissions => Set<ProjectRolePermission>();
@@ -756,6 +757,7 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
         {
             entity.HasKey(expense => expense.Id);
             entity.HasAlternateKey(expense => new { expense.CompanyId, expense.ProjectId, expense.Id });
+            entity.HasAlternateKey(expense => new { expense.CompanyId, expense.ProjectId, expense.Id, expense.CurrencyCode });
             entity.Property(expense => expense.Description).HasMaxLength(500).IsRequired();
             entity.Property(expense => expense.Category).HasConversion<string>().HasMaxLength(24).IsRequired();
             entity.Property(expense => expense.Amount).HasPrecision(18, 2).IsRequired();
@@ -777,6 +779,40 @@ public class ApplicationDbContext : IdentityDbContext<AppUser, IdentityRole<Guid
                 .HasPrincipalKey(project => new { project.CompanyId, project.Id }).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(expense => new { expense.CompanyId, expense.ProjectId, expense.ExpenseDate, expense.Id });
             entity.HasIndex(expense => new { expense.CompanyId, expense.ProjectId, expense.Category, expense.ExpenseDate });
+        });
+
+        modelBuilder.Entity<ProjectExpensePayment>(entity =>
+        {
+            entity.HasKey(payment => payment.Id);
+            entity.HasAlternateKey(payment => new { payment.CompanyId, payment.ProjectId, payment.ExpenseId, payment.Id });
+            entity.Property(payment => payment.Amount).HasPrecision(18, 2).IsRequired();
+            entity.Property(payment => payment.CurrencyCode).HasMaxLength(3).IsRequired();
+            entity.Property(payment => payment.PaymentDate).HasColumnType("date").IsRequired();
+            entity.Property(payment => payment.PaymentMethod).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(payment => payment.Reference).HasMaxLength(120);
+            entity.Property(payment => payment.Notes).HasMaxLength(1000);
+            entity.Property(payment => payment.ReversalReason).HasMaxLength(300);
+            entity.Property(payment => payment.CreatedAtUtc).HasColumnType("timestamp with time zone").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_ProjectExpensePayments_Amount", "\"Amount\" > 0");
+                table.HasCheckConstraint("CK_ProjectExpensePayments_Method", "\"PaymentMethod\" IN ('Cash', 'BankTransfer', 'MobileMoney', 'Cheque', 'Other')");
+                table.HasCheckConstraint("CK_ProjectExpensePayments_Currency", "\"CurrencyCode\" ~ '^[A-Z]{3}$'");
+                table.HasCheckConstraint("CK_ProjectExpensePayments_Reversal", "(\"ReversesPaymentId\" IS NULL AND \"ReversalReason\" IS NULL) OR (\"ReversesPaymentId\" IS NOT NULL AND length(trim(\"ReversalReason\")) BETWEEN 1 AND 300)");
+            });
+            entity.HasOne(payment => payment.Expense).WithMany(expense => expense.Payments)
+                .HasForeignKey(payment => new { payment.CompanyId, payment.ProjectId, payment.ExpenseId, payment.CurrencyCode })
+                .HasPrincipalKey(expense => new { expense.CompanyId, expense.ProjectId, expense.Id, expense.CurrencyCode }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(payment => payment.RecordedByMembership).WithMany()
+                .HasForeignKey(payment => new { payment.CompanyId, payment.RecordedByMembershipId })
+                .HasPrincipalKey(membership => new { membership.CompanyId, membership.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(payment => payment.ReversesPayment).WithMany()
+                .HasForeignKey(payment => new { payment.CompanyId, payment.ProjectId, payment.ExpenseId, payment.ReversesPaymentId })
+                .HasPrincipalKey(payment => new { payment.CompanyId, payment.ProjectId, payment.ExpenseId, payment.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(payment => new { payment.CompanyId, payment.ProjectId, payment.ExpenseId, payment.CreatedAtUtc, payment.Id });
+            entity.HasIndex(payment => new { payment.CompanyId, payment.ProjectId, payment.ExpenseId, payment.ReversesPaymentId })
+                .IsUnique().HasFilter("\"ReversesPaymentId\" IS NOT NULL");
+            entity.HasIndex(payment => payment.RecordedByMembershipId);
         });
 
     }

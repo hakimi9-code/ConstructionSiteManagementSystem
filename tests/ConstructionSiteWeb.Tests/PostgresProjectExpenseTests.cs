@@ -6,6 +6,7 @@ using ConstructionSite;
 using ConstructionSite.Contracts.Projects;
 using ConstructionSite.Data;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Xunit;
 
 namespace ConstructionSiteWeb.Tests;
@@ -22,6 +23,9 @@ public sealed class PostgresProjectExpenseTests(PostgresCompanyFixture fixture)
         using var filtered=await manager.Client.GetAsync(Route(c,p)+"?category=Materials&fromDate=2026-12-01&toDate=2026-12-31&pageSize=1");var page=await Read<ProjectExpensesPageResponse>(filtered);Assert.Equal(1,page.TotalCount);Assert.Equal(second.Id,Assert.Single(page.Expenses).Id);
         using var searched=await manager.Client.GetAsync(Route(c,p)+"?search=generator");Assert.Equal(first.Id,Assert.Single((await Read<ProjectExpensesPageResponse>(searched)).Expenses).Id);
         using var readerRead=await reader.Client.GetAsync(Item(c,p,first.Id));Assert.Equal(HttpStatusCode.OK,readerRead.StatusCode);
+        using var recorded=await Send(manager.Client,tc,HttpMethod.Post,Payments(c,p,first.Id),new RecordProjectExpensePaymentRequest(10m,new DateOnly(2026,12,3),ProjectExpensePaymentMethod.Cash,null,null));Assert.Equal(HttpStatusCode.OK,recorded.StatusCode);
+        using var readerPayments=await reader.Client.GetAsync(Payments(c,p,first.Id));Assert.Equal(HttpStatusCode.OK,readerPayments.StatusCode);Assert.Equal(10m,(await Read<ProjectExpensePaymentsPageResponse>(readerPayments)).Summary.NetAmountPaid);
+        using var readerWrite=await Send(reader.Client,tc,HttpMethod.Post,Payments(c,p,first.Id),new RecordProjectExpensePaymentRequest(1m,new DateOnly(2026,12,3),ProjectExpensePaymentMethod.Cash,null,null));Assert.Equal(HttpStatusCode.NotFound,readerWrite.StatusCode);
         using var wrongProject=await reader.Client.GetAsync(Item(c,p2,first.Id));Assert.Equal(HttpStatusCode.NotFound,wrongProject.StatusCode);
         using var noManage=await Send(reader.Client,tc,HttpMethod.Post,Route(c,p),Create("Denied",ProjectExpenseCategory.Other,1m,new DateOnly(2026,12,2)));Assert.Equal(HttpStatusCode.NotFound,noManage.StatusCode);
     }
@@ -33,8 +37,31 @@ public sealed class PostgresProjectExpenseTests(PostgresCompanyFixture fixture)
         using var invalid=await Send(manager.Client,tc,HttpMethod.Post,Route(c,p),Create("Invalid",ProjectExpenseCategory.Fuel,0m,new DateOnly(2026,12,2)));Assert.Equal(HttpStatusCode.BadRequest,invalid.StatusCode);
         using var noToken=await manager.Client.PostAsJsonAsync(Route(c,p),Create("No token",ProjectExpenseCategory.Fuel,4m,new DateOnly(2026,12,2)));Assert.Equal(HttpStatusCode.BadRequest,noToken.StatusCode);
         using var anon=tc.CreateAnonymousClient();using var unauth=await anon.GetAsync(Route(c,p));Assert.Equal(HttpStatusCode.Unauthorized,unauth.StatusCode);
-        var expense=await Create(tc,manager.Client,c,p,"Concrete",ProjectExpenseCategory.Materials,10m,new DateOnly(2026,12,2));using var wrongCompany=await manager.Client.GetAsync(Item(Guid.NewGuid(),p,expense.Id));Assert.Equal(HttpStatusCode.NotFound,wrongCompany.StatusCode);
+        var expense=await Create(tc,manager.Client,c,p,"Concrete",ProjectExpenseCategory.Materials,10m,new DateOnly(2026,12,2));using var wrongCompany=await manager.Client.GetAsync(Item(Guid.NewGuid(),p,expense.Id));Assert.Equal(HttpStatusCode.NotFound,wrongCompany.StatusCode);using var hiddenPayments=await manager.Client.GetAsync(Payments(Guid.NewGuid(),p,expense.Id));Assert.Equal(HttpStatusCode.NotFound,hiddenPayments.StatusCode);
         await using var db=fixture.CreateDbContext();var bad=new ProjectExpense{Id=Guid.NewGuid(),CompanyId=c,ProjectId=Guid.NewGuid(),Description="Cross project",Category=ProjectExpenseCategory.Other,Amount=1m,CurrencyCode="ETB",ExpenseDate=new DateOnly(2026,12,2)};db.ProjectExpenses.Add(bad);await Assert.ThrowsAsync<DbUpdateException>(()=>db.SaveChangesAsync());
+    }
+
+    [PostgresFact]
+    public async Task Partial_full_overpayment_reversal_and_immutable_payment_history_are_enforced()
+    {
+        await using var tc=await PostgresCompanyTestCase.CreateAsync(fixture);var manager=await tc.CreateAdditionalUserAsync();var c=await SeedCompany(tc,(tc.UserId,CompanyRoleCodes.Owner),(manager.UserId,CompanyRoleCodes.Member));var p=await SeedProject(c);await AddProjectRole(c,p,manager.UserId,ProjectRoleCodes.ProjectManager);var expense=await Create(tc,manager.Client,c,p,"Concrete",ProjectExpenseCategory.Materials,100m,new DateOnly(2026,12,1));
+        using var p1=await Send(manager.Client,tc,HttpMethod.Post,Payments(c,p,expense.Id),new RecordProjectExpensePaymentRequest(40m,new DateOnly(2026,12,2),ProjectExpensePaymentMethod.BankTransfer,"A",null));Assert.Equal(HttpStatusCode.OK,p1.StatusCode);var first=await Read<ProjectExpensePaymentResultResponse>(p1);Assert.Equal(ProjectExpensePaymentStatus.PartiallyPaid,first.Summary.Status);Assert.Equal(60m,first.Summary.OutstandingBalance);
+        using var over=await Send(manager.Client,tc,HttpMethod.Post,Payments(c,p,expense.Id),new RecordProjectExpensePaymentRequest(61m,new DateOnly(2026,12,3),ProjectExpensePaymentMethod.Cash,null,null));Assert.Equal(HttpStatusCode.BadRequest,over.StatusCode);
+        using var p2=await Send(manager.Client,tc,HttpMethod.Post,Payments(c,p,expense.Id),new RecordProjectExpensePaymentRequest(60m,new DateOnly(2026,12,4),ProjectExpensePaymentMethod.MobileMoney,null,null));var paid=await Read<ProjectExpensePaymentResultResponse>(p2);Assert.Equal(ProjectExpensePaymentStatus.Paid,paid.Summary.Status);Assert.Equal(0m,paid.Summary.OutstandingBalance);
+        using var reversed=await Send(manager.Client,tc,HttpMethod.Post,Payments(c,p,expense.Id)+$"/{first.Payment.Id}/reversals",new ReverseProjectExpensePaymentRequest("Bank transfer returned"));Assert.Equal(HttpStatusCode.OK,reversed.StatusCode);var summary=await Read<ProjectExpensePaymentResultResponse>(reversed);Assert.Equal(60m,summary.Summary.NetAmountPaid);Assert.Equal(ProjectExpensePaymentStatus.PartiallyPaid,summary.Summary.Status);
+        using var duplicate=await Send(manager.Client,tc,HttpMethod.Post,Payments(c,p,expense.Id)+$"/{first.Payment.Id}/reversals",new ReverseProjectExpensePaymentRequest("duplicate"));Assert.Equal(HttpStatusCode.Conflict,duplicate.StatusCode);
+        using var historyResponse=await manager.Client.GetAsync(Payments(c,p,expense.Id)+"?pageSize=10");var history=await Read<ProjectExpensePaymentsPageResponse>(historyResponse);Assert.Equal(3,history.TotalCount);Assert.Equal(60m,history.Summary.NetAmountPaid);Assert.Contains(history.Payments,item=>item.ReversesPaymentId==first.Payment.Id);
+        await using var db=fixture.CreateDbContext();var id=first.Payment.Id;var ex=await Assert.ThrowsAsync<Npgsql.PostgresException>(async()=>await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"ProjectExpensePayments\" SET \"Notes\"='changed' WHERE \"Id\"={id}"));Assert.Equal("55000",ex.SqlState);var del=await Assert.ThrowsAsync<Npgsql.PostgresException>(async()=>await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"ProjectExpensePayments\" WHERE \"Id\"={id}"));Assert.Equal("55000",del.SqlState);
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_payments_cannot_exceed_expense_and_payment_mutations_require_antiforgery()
+    {
+        await using var tc=await PostgresCompanyTestCase.CreateAsync(fixture);var manager=await tc.CreateAdditionalUserAsync();var c=await SeedCompany(tc,(tc.UserId,CompanyRoleCodes.Owner),(manager.UserId,CompanyRoleCodes.Member));var p=await SeedProject(c);await AddProjectRole(c,p,manager.UserId,ProjectRoleCodes.ProjectManager);var expense=await Create(tc,manager.Client,c,p,"Transport",ProjectExpenseCategory.Transportation,100m,new DateOnly(2026,12,1));
+        var one=Send(manager.Client,tc,HttpMethod.Post,Payments(c,p,expense.Id),new RecordProjectExpensePaymentRequest(60m,new DateOnly(2026,12,2),ProjectExpensePaymentMethod.Cash,null,null));var two=Send(manager.Client,tc,HttpMethod.Post,Payments(c,p,expense.Id),new RecordProjectExpensePaymentRequest(60m,new DateOnly(2026,12,2),ProjectExpensePaymentMethod.Cash,null,null));using var a=await one;using var b=await two;Assert.Single(new[]{a.StatusCode,b.StatusCode},status=>status==HttpStatusCode.OK);Assert.Single(new[]{a.StatusCode,b.StatusCode},status=>status==HttpStatusCode.BadRequest);
+        using var invalidMethod=await Send(manager.Client,tc,HttpMethod.Post,Payments(c,p,expense.Id),new RecordProjectExpensePaymentRequest(1m,new DateOnly(2026,12,2),(ProjectExpensePaymentMethod)99,null,null));Assert.Equal(HttpStatusCode.BadRequest,invalidMethod.StatusCode);
+        using var noCsrf=await manager.Client.PostAsJsonAsync(Payments(c,p,expense.Id),new RecordProjectExpensePaymentRequest(1m,new DateOnly(2026,12,2),ProjectExpensePaymentMethod.Cash,null,null));Assert.Equal(HttpStatusCode.BadRequest,noCsrf.StatusCode);
+        using var read=await manager.Client.GetAsync(Payments(c,p,expense.Id));var page=await Read<ProjectExpensePaymentsPageResponse>(read);Assert.Equal(60m,page.Summary.NetAmountPaid);Assert.Equal(40m,page.Summary.OutstandingBalance);
     }
 
     private async Task<ProjectExpenseResponse> Create(PostgresCompanyTestCase tc,HttpClient client,Guid c,Guid p,string description,ProjectExpenseCategory category,decimal amount,DateOnly date){using var response=await Send(client,tc,HttpMethod.Post,Route(c,p),Create(description,category,amount,date));Assert.Equal(HttpStatusCode.OK,response.StatusCode);return await Read<ProjectExpenseResponse>(response);}
@@ -43,6 +70,7 @@ public sealed class PostgresProjectExpenseTests(PostgresCompanyFixture fixture)
     private async Task<Guid> SeedProject(Guid company){await using var db=fixture.CreateDbContext();var id=Guid.NewGuid();db.Projects.Add(new Project{Id=id,CompanyId=company,Code=$"E-{id:N}",Name="Expense project"});await db.SaveChangesAsync();return id;}
     private async Task AddProjectRole(Guid company,Guid project,Guid user,string role){await using var db=fixture.CreateDbContext();var membership=await db.CompanyMemberships.SingleAsync(x=>x.CompanyId==company&&x.UserId==user);db.ProjectMemberships.Add(new ProjectMembership{Id=Guid.NewGuid(),CompanyId=company,ProjectId=project,CompanyMembershipId=membership.Id,ProjectRoleCode=role});await db.SaveChangesAsync();}
     private static string Route(Guid company,Guid project)=>$"/api/v1/companies/{company}/projects/{project}/expenses";private static string Item(Guid company,Guid project,Guid id)=>Route(company,project)+$"/{id}";
+    private static string Payments(Guid company,Guid project,Guid expense)=>Item(company,project,expense)+"/payments";
     private static async Task<HttpResponseMessage> Send(HttpClient client,PostgresCompanyTestCase tc,HttpMethod method,string url,object? body=null){using var req=new HttpRequestMessage(method,url);if(body is not null)req.Content=JsonContent.Create(body);req.Headers.Add("X-CSRF-TOKEN",await tc.GetCsrfAsync(client));return await client.SendAsync(req);}
     private static async Task<T> Read<T>(HttpResponseMessage response){Assert.True(response.IsSuccessStatusCode,await response.Content.ReadAsStringAsync());var options=new JsonSerializerOptions(JsonSerializerDefaults.Web);options.Converters.Add(new JsonStringEnumConverter());return(await response.Content.ReadFromJsonAsync<T>(options))!;}
 }
