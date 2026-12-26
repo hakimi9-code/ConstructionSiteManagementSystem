@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowUpRight, Building2, LayoutDashboard, FolderKanban, LogOut } from "lucide-react";
 import { useAuth } from "@/features/auth/auth-provider";
+import { useCompanies } from "@/features/companies/company-provider";
 
 const navigation = [
   { label: "Overview", href: "/", icon: LayoutDashboard },
@@ -16,6 +17,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { session, refreshUser, logout } = useAuth();
+  const { selectedCompany } = useCompanies();
   const [logoutPending, setLogoutPending] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const activeItem = navigation.find((item) => item.href === pathname || (item.href !== "/" && pathname.startsWith(item.href)));
@@ -77,9 +79,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
       <div className="main-column">
         <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span><strong>{activeItem?.label ?? (pathname === "/confirm-email" ? "Email confirmation" : pathname === "/login" ? "Sign in" : pathname === "/register" ? "Create account" : "Workspace")}</strong></div>
+          <div className="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span><strong>{pathname.startsWith("/companies/") ? selectedCompany?.name ?? "Company workspace" : activeItem?.label ?? (pathname === "/confirm-email" ? "Email confirmation" : pathname === "/login" ? "Sign in" : pathname === "/register" ? "Create account" : "Workspace")}</strong></div>
           <div className="topbar-actions">
             <span className="environment-chip">PLATFORM</span>
+            {session.status === "authenticated" && selectedCompany ? <Link className="topbar-company-link" href={`/companies/${encodeURIComponent(selectedCompany.id)}`}>{selectedCompany.name}</Link> : null}
             {session.status === "authenticated" ? <span className="topbar-user">{session.user.displayName}</span> : null}
             {session.status === "unauthenticated" ? <Link className="topbar-link" href="/login">Sign in</Link> : null}
             {session.status === "loading" ? <span className="session-status">Checking session…</span> : null}
