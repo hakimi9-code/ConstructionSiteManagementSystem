@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 
 const modules = [
   { number: "01", title: "Companies", text: "A home for your organization, people, and membership." },
@@ -7,6 +10,18 @@ const modules = [
 ];
 
 export default function DashboardPage() {
+  const confirmationRedirectStarted = useRef(false);
+
+  useEffect(() => {
+    if (confirmationRedirectStarted.current) return;
+
+    const { hash, search } = window.location;
+    if (!hash.startsWith("#confirm-email?")) return;
+
+    confirmationRedirectStarted.current = true;
+    window.location.replace(`/confirm-email${search}${hash}`);
+  }, []);
+
   return (
     <div className="dashboard-page">
       <section className="hero-panel">

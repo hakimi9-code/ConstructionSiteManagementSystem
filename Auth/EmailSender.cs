@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Mail;
+using System.Net.Sockets;
 using ConstructionSite.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
@@ -154,11 +155,27 @@ public sealed class AccountService(
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception exception)
         {
-            // Do not include the exception message: SMTP providers may put
-            // recipient or message details there. The type is safe telemetry.
-            logger.LogWarning("Confirmation email delivery failed. FailureType={FailureType}", exception.GetType().Name);
+            // Exception messages can contain recipients, credentials, or message
+            // content. Log only protocol status and allowlisted diagnostic codes.
+            var diagnostics = GetSafeFailureDiagnostics(exception);
+            logger.LogWarning(
+                "Confirmation email delivery failed. FailureType={FailureType} {SafeDiagnostics}",
+                exception.GetType().Name, diagnostics);
             return false;
         }
+    }
+
+    internal static string GetSafeFailureDiagnostics(Exception exception)
+    {
+        var smtpStatus = exception is SmtpException smtp
+            ? smtp.StatusCode.ToString()
+            : "NotAvailable";
+        var inner = exception.InnerException;
+        var innerType = inner?.GetType().Name ?? "None";
+        var socketError = inner is SocketException socket
+            ? socket.SocketErrorCode.ToString()
+            : "NotAvailable";
+        return $"SmtpStatusCode={smtpStatus} InnerFailureType={innerType} InnerSocketError={socketError}";
     }
 
     private static bool IsTrustedOrigin(string? value, out Uri origin)

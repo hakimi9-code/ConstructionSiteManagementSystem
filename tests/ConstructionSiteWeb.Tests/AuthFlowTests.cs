@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Mail;
+using System.Net.Sockets;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ConstructionSite;
@@ -16,6 +18,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -45,6 +48,22 @@ public sealed class AuthFlowTests
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.NotNull(factory.EmailSender.ConfirmationUrl);
         Assert.Contains("#confirm-email?", factory.EmailSender.ConfirmationUrl);
+    }
+
+    [Fact]
+    public async Task Registration_rejects_mismatched_email_addresses_before_creating_account_or_sending_email()
+    {
+        using var factory = new AuthFactory();
+        using var client = factory.CreateClient();
+        var csrf = await GetCsrf(client);
+
+        var response = await Post(client, "/api/v1/auth/register", csrf,
+            new { email = "builder@example.test", confirmEmail = "buildeer@example.test", displayName = "Test Builder", password = "StrongPass123" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("confirmEmail", await response.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, await factory.UsersCount());
+        Assert.Equal(0, factory.EmailSender.SendCount);
     }
 
     [Fact]
@@ -100,6 +119,23 @@ public sealed class AuthFlowTests
         Assert.Equal(SameSiteMode.Lax, options.Cookie.SameSite);
         Assert.Equal(TimeSpan.FromHours(8), options.ExpireTimeSpan);
         Assert.True(options.SlidingExpiration);
+    }
+
+    [Theory]
+    [InlineData("Development", CookieSecurePolicy.SameAsRequest)]
+    [InlineData("Testing", CookieSecurePolicy.SameAsRequest)]
+    [InlineData("Production", CookieSecurePolicy.Always)]
+    public void Antiforgery_cookie_security_is_environment_specific(string environment, CookieSecurePolicy securePolicy)
+    {
+        using var factory = new AuthFactory(environment);
+        var options = factory.Services.GetRequiredService<IOptions<AntiforgeryOptions>>().Value;
+
+        Assert.Equal(securePolicy, options.Cookie.SecurePolicy);
+        Assert.Equal("cmp.csrf", options.Cookie.Name);
+        Assert.True(options.Cookie.HttpOnly);
+        Assert.Equal(SameSiteMode.Lax, options.Cookie.SameSite);
+        Assert.Equal("/", options.Cookie.Path);
+        Assert.Equal("X-CSRF-TOKEN", options.HeaderName);
     }
 
     [Fact]
@@ -164,6 +200,27 @@ public sealed class AuthFlowTests
         Assert.DoesNotContain("builder@example.test", logs, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(factory.EmailSender.LastAttemptUrl!, logs, StringComparison.Ordinal);
         Assert.Equal(1, await factory.UsersCount());
+    }
+
+    [Fact]
+    public void Smtp_failure_diagnostics_include_status_and_safe_inner_details_only()
+    {
+        var recipientException = new SmtpFailedRecipientException(
+            SmtpStatusCode.MailboxUnavailable,
+            "private-recipient@example.test",
+            "server response with secret-password-and-token");
+        var recipientDiagnostics = AccountService.GetSafeFailureDiagnostics(recipientException);
+        Assert.Contains("SmtpStatusCode=MailboxUnavailable", recipientDiagnostics, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-recipient@example.test", recipientDiagnostics, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-password-and-token", recipientDiagnostics, StringComparison.Ordinal);
+
+        var socketException = new SocketException((int)SocketError.HostNotFound);
+        var wrapped = new SmtpException("secret SMTP credentials", socketException);
+        var diagnostics = AccountService.GetSafeFailureDiagnostics(wrapped);
+        Assert.Contains("SmtpStatusCode=GeneralFailure", diagnostics, StringComparison.Ordinal);
+        Assert.Contains("InnerFailureType=SocketException", diagnostics, StringComparison.Ordinal);
+        Assert.Contains("InnerSocketError=HostNotFound", diagnostics, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret SMTP credentials", diagnostics, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -259,7 +316,7 @@ public sealed class AuthFlowTests
             foreignKey.PrincipalKey.Properties.Select(property => property.Name));
     }
 
-    private static object RegisterPayload(string password = "StrongPass123", string email = "builder@example.test") => new { email, displayName = "Test Builder", password };
+    private static object RegisterPayload(string password = "StrongPass123", string email = "builder@example.test") => new { email, confirmEmail = email, displayName = "Test Builder", password };
     private static async Task<string> GetCsrf(HttpClient client)
         => (await (await client.GetAsync("/api/v1/auth/csrf")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("requestToken").GetString()!;
     private static Task<HttpResponseMessage> Post(HttpClient client, string path, string token, object value)

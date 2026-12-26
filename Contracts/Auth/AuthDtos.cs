@@ -1,6 +1,6 @@
 namespace ConstructionSite.Contracts.Auth;
 
-public sealed record RegisterRequest(string? Email, string? DisplayName, string? Password);
+public sealed record RegisterRequest(string? Email, string? ConfirmEmail, string? DisplayName, string? Password);
 public sealed record RegisterResponse(string Message);
 public sealed record ConfirmEmailRequest(string? UserId, string? Token);
 public sealed record LoginRequest(string? Email, string? Password);

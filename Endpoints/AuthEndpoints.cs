@@ -22,10 +22,18 @@ public static class AuthEndpoints
         auth.MapPost("/register", async (RegisterRequest request, AccountService accounts, CancellationToken ct) =>
         {
             var email = request.Email?.Trim();
+            var confirmEmail = request.ConfirmEmail?.Trim();
             var displayName = request.DisplayName?.Trim();
-            if (!ValidEmail(email) || string.IsNullOrWhiteSpace(displayName) || displayName.Length > 150 ||
-                string.IsNullOrWhiteSpace(request.Password))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["request"] = ["Enter a valid email, display name (1–150 characters), and password."] });
+            var validationErrors = new Dictionary<string, string[]>();
+            if (!ValidEmail(email)) validationErrors["email"] = ["Enter a valid email address."];
+            if (!ValidEmail(confirmEmail)) validationErrors["confirmEmail"] = ["Enter your email address again."];
+            else if (!string.Equals(email, confirmEmail, StringComparison.OrdinalIgnoreCase))
+                validationErrors["confirmEmail"] = ["The email addresses do not match."];
+            if (string.IsNullOrWhiteSpace(displayName) || displayName.Length > 150)
+                validationErrors["displayName"] = ["Enter a name with 1–150 characters."];
+            if (string.IsNullOrWhiteSpace(request.Password))
+                validationErrors["password"] = ["Enter a password."];
+            if (validationErrors.Count > 0) return Results.ValidationProblem(validationErrors);
 
             var result = await accounts.RegisterAsync(email!, displayName!, request.Password!, ct);
             if (result.Errors.Count > 0)
