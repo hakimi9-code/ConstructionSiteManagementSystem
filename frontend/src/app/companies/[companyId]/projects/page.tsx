@@ -35,8 +35,11 @@ export default function ProjectsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [selectingId, setSelectingId] = useState<string | null>(null);
   const loadRequestId = useRef(0);
+  const routeCompanyRef = useRef(companyId);
   const requestedCompanyId = useRef<string | null>(null);
   const [routeError, setRouteError] = useState<{ companyId: string; message: string } | null>(null);
+
+  useEffect(() => { routeCompanyRef.current = companyId; }, [companyId]);
 
   useEffect(() => {
     if (session.status !== "authenticated" || companyStatus !== "ready" || selectionStatus !== "ready" || selectedCompanyId === companyId || requestedCompanyId.current === companyId || routeError?.companyId === companyId) return;
@@ -70,14 +73,16 @@ export default function ProjectsPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedCompanyId || submitting) return;
+    if (!selectedCompanyId || selectedCompanyId !== companyId || submitting) return;
+    const requestCompanyId = selectedCompanyId;
     setSubmitting(true); setSubmitError(null); setFeedback(null);
     try {
-      const created = await createProject(selectedCompanyId, {
+      const created = await createProject(requestCompanyId, {
         code: form.code.trim(), name: form.name.trim(), location: form.location.trim() || null,
         description: form.description.trim() || null, accessMode: form.accessMode,
         currencyCode: form.currencyCode.trim(), timeZone: form.timeZone.trim(),
       });
+      if (routeCompanyRef.current !== requestCompanyId) return;
       setForm(initialForm);
       setFeedback(`${created.name} was created.`);
       setProjects((current) => [...current, created].sort((a, b) => a.code.localeCompare(b.code)));
