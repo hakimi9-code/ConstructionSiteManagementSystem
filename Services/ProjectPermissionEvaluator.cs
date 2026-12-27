@@ -44,9 +44,10 @@ public sealed class ProjectPermissionEvaluator(ApplicationDbContext db) : IProje
             .SingleOrDefaultAsync(cancellationToken);
         if (project is null) return false;
 
-        // Company administrators have company-wide project visibility. This is
-        // a resource visibility rule; project role mappings remain project-scoped.
-        if (activeMembership.IsCompanyAdministrator && permissionCode == ProjectPermissionCodes.Read) return true;
+        // Company administrators receive company-wide project visibility and
+        // task management. Other project permissions remain project-role scoped.
+        if (activeMembership.IsCompanyAdministrator &&
+            permissionCode is ProjectPermissionCodes.Read or ProjectPermissionCodes.TasksManage) return true;
 
         if (project.AccessMode == ProjectAccessMode.CompanyMembers &&
             await RoleHasPermissionAsync(ProjectRoleCodes.ProjectMember, permissionCode, cancellationToken)) return true;

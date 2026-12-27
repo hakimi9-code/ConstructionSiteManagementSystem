@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ArrowUpRight, Building2, LayoutDashboard, FolderKanban, LogOut } from "lucide-react";
 import { useAuth } from "@/features/auth/auth-provider";
 import { useCompanies } from "@/features/companies/company-provider";
+import { useProjects } from "@/features/projects/project-provider";
 
 const navigation = [
   { label: "Overview", href: "/", icon: LayoutDashboard },
@@ -17,12 +18,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { session, refreshUser, logout } = useAuth();
   const { selectedCompany } = useCompanies();
+  const { selectedProject } = useProjects();
   const companyHref = selectedCompany ? `/companies/${encodeURIComponent(selectedCompany.id)}` : null;
   const projectsHref = companyHref ? `${companyHref}/projects` : null;
+  const tasksHref = projectsHref && selectedProject && selectedProject.companyId === selectedCompany?.id ? `${projectsHref}/${encodeURIComponent(selectedProject.id)}/tasks` : null;
   const [logoutPending, setLogoutPending] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const activeItem = navigation.find((item) => item.href === pathname || (item.href === "/companies" && pathname === "/companies"));
   const projectsActive = Boolean(projectsHref && pathname.startsWith(projectsHref));
+  const tasksActive = Boolean(tasksHref && pathname === tasksHref);
 
   async function handleLogout() {
     setLogoutPending(true);
@@ -71,6 +75,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link aria-current={projectsActive ? "page" : undefined} className={`nav-item company-nav-item${projectsActive ? " nav-item-active" : ""}`} href={projectsHref}>
               <span aria-hidden="true" className="nav-glyph"><FolderKanban size={15} strokeWidth={1.8} /></span>Projects
             </Link>
+            {tasksHref ? <Link aria-current={tasksActive ? "page" : undefined} className={`nav-item company-nav-item${tasksActive ? " nav-item-active" : ""}`} href={tasksHref}>
+              <span aria-hidden="true" className="nav-glyph"><FolderKanban size={15} strokeWidth={1.8} /></span>Tasks
+            </Link> : null}
           </div> : null}
         </nav>
         <div className="sidebar-bottom">

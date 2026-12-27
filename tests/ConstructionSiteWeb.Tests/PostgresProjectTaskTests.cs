@@ -180,23 +180,34 @@ public sealed class PostgresProjectTaskTests(PostgresCompanyFixture fixture)
     }
 
     [PostgresFact]
-    public async Task Project_member_cannot_manage_tasks_and_project_and_company_boundaries_return_not_found()
+    public async Task Company_admins_and_project_managers_can_manage_tasks_but_members_workers_and_foreign_users_cannot()
     {
         await using var testCase = await PostgresCompanyTestCase.CreateAsync(fixture);
         var manager = await testCase.CreateAdditionalUserAsync();
+        var admin = await testCase.CreateAdditionalUserAsync();
         var member = await testCase.CreateAdditionalUserAsync();
+        var worker = await testCase.CreateAdditionalUserAsync();
+        var foreign = await testCase.CreateAdditionalUserAsync();
         var suspended = await testCase.CreateAdditionalUserAsync();
         var companyId = await SeedCompanyAsync(testCase,
             (testCase.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Owner),
+            (admin.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Admin),
             (manager.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Member),
             (member.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Member),
+            (worker.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Member),
             (suspended.UserId, CompanyMembershipStatus.Suspended, CompanyRoleCodes.Member));
+        var foreignCompanyId = await SeedCompanyAsync(testCase,
+            (testCase.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Owner),
+            (foreign.UserId, CompanyMembershipStatus.Active, CompanyRoleCodes.Member));
+        Assert.NotEqual(companyId, foreignCompanyId);
         var projectId = await SeedProjectAsync(testCase, companyId, ProjectAccessMode.AssignedMembers);
         var managerMembershipId = await MembershipIdAsync(companyId, manager.UserId);
         var memberMembershipId = await MembershipIdAsync(companyId, member.UserId);
+        var workerMembershipId = await MembershipIdAsync(companyId, worker.UserId);
         var suspendedMembershipId = await MembershipIdAsync(companyId, suspended.UserId);
         await SeedProjectMembershipAsync(companyId, projectId, managerMembershipId, ProjectRoleCodes.ProjectManager);
         await SeedProjectMembershipAsync(companyId, projectId, memberMembershipId, ProjectRoleCodes.ProjectMember);
+        await SeedProjectMembershipAsync(companyId, projectId, workerMembershipId, ProjectRoleCodes.Worker);
         await SeedProjectMembershipAsync(companyId, projectId, suspendedMembershipId, ProjectRoleCodes.ProjectManager);
         var task = await CreateTaskAsync(testCase, manager.Client, companyId, projectId, "Scoped task");
 
@@ -204,12 +215,27 @@ public sealed class PostgresProjectTaskTests(PostgresCompanyFixture fixture)
         Assert.Equal(HttpStatusCode.OK, memberRead.StatusCode);
         using var ownerRead = await testCase.Client.GetAsync(TaskItem(companyId, projectId, task.Id));
         Assert.Equal(HttpStatusCode.OK, ownerRead.StatusCode);
+        using var ownerCreate = await SendAsync(testCase.Client, testCase, HttpMethod.Post,
+            TaskCollection(companyId, projectId), new CreateProjectTaskRequest("Owner without project role", null, Priority.Low, null, null));
+        Assert.Equal(HttpStatusCode.OK, ownerCreate.StatusCode);
+        using var adminCreate = await SendAsync(admin.Client, testCase, HttpMethod.Post,
+            TaskCollection(companyId, projectId), new CreateProjectTaskRequest("Admin without project role", null, Priority.Low, null, null));
+        Assert.Equal(HttpStatusCode.OK, adminCreate.StatusCode);
+        using var managerCreate = await SendAsync(manager.Client, testCase, HttpMethod.Post,
+            TaskCollection(companyId, projectId), new CreateProjectTaskRequest("Manager with active project role", null, Priority.Low, null, null));
+        Assert.Equal(HttpStatusCode.OK, managerCreate.StatusCode);
         using var suspendedRead = await suspended.Client.GetAsync(TaskItem(companyId, projectId, task.Id));
         Assert.Equal(HttpStatusCode.NotFound, suspendedRead.StatusCode);
 
         using var memberCreate = await SendAsync(member.Client, testCase, HttpMethod.Post,
             TaskCollection(companyId, projectId), new CreateProjectTaskRequest("Forbidden", null, Priority.Low, null, null));
         Assert.Equal(HttpStatusCode.NotFound, memberCreate.StatusCode);
+        using var workerCreate = await SendAsync(worker.Client, testCase, HttpMethod.Post,
+            TaskCollection(companyId, projectId), new CreateProjectTaskRequest("Worker forbidden", null, Priority.Low, null, null));
+        Assert.Equal(HttpStatusCode.NotFound, workerCreate.StatusCode);
+        using var foreignCreate = await SendAsync(foreign.Client, testCase, HttpMethod.Post,
+            TaskCollection(companyId, projectId), new CreateProjectTaskRequest("Foreign user forbidden", null, Priority.Low, null, null));
+        Assert.Equal(HttpStatusCode.NotFound, foreignCreate.StatusCode);
         using var crossProject = await member.Client.GetAsync(TaskItem(companyId, Guid.NewGuid(), task.Id));
         Assert.Equal(HttpStatusCode.NotFound, crossProject.StatusCode);
         using var crossCompany = await member.Client.GetAsync(TaskItem(Guid.NewGuid(), projectId, task.Id));

@@ -10,7 +10,7 @@ namespace ConstructionSiteWeb.Tests;
 public sealed class ProjectPermissionEvaluatorTests
 {
     [Fact]
-    public async Task Assigned_and_company_member_modes_apply_project_role_permissions_only_to_active_company_members()
+    public async Task Company_administrators_get_task_access_while_project_roles_remain_membership_scoped()
     {
         using var factory = new AuthFactory();
         await using (var initial = factory.Services.CreateAsyncScope())
@@ -76,11 +76,17 @@ public sealed class ProjectPermissionEvaluatorTests
             ProjectPermissionCodes.Read, CancellationToken.None));
         Assert.True(await evaluator.HasPermissionAsync(admin.Id, companyId, assignedProjectId,
             ProjectPermissionCodes.Read, CancellationToken.None));
+        Assert.True(await evaluator.HasPermissionAsync(owner.Id, companyId, assignedProjectId,
+            ProjectPermissionCodes.TasksManage, CancellationToken.None));
+        Assert.True(await evaluator.HasPermissionAsync(admin.Id, companyId, assignedProjectId,
+            ProjectPermissionCodes.TasksManage, CancellationToken.None));
         Assert.True(await evaluator.HasPermissionAsync(member.Id, companyId, companyProjectId,
             ProjectPermissionCodes.Read, CancellationToken.None));
         Assert.True(await evaluator.HasPermissionAsync(member.Id, companyId, assignedProjectId,
             ProjectPermissionCodes.Read, CancellationToken.None));
         Assert.False(await evaluator.HasPermissionAsync(member.Id, companyId, companyProjectId,
+            ProjectPermissionCodes.TasksManage, CancellationToken.None));
+        Assert.True(await evaluator.HasPermissionAsync(member.Id, companyId, assignedProjectId,
             ProjectPermissionCodes.TasksManage, CancellationToken.None));
         Assert.False(await evaluator.HasPermissionAsync(unassigned.Id, companyId, assignedProjectId,
             ProjectPermissionCodes.Read, CancellationToken.None));

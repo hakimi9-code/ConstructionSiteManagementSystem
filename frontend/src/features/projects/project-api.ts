@@ -96,8 +96,32 @@ function modulePath(companyId: string, projectId: string, module: "tasks" | "wor
   return `${path}${search ? `?${search}` : ""}` as `/companies/${string}/projects/${string}/${string}${string}`;
 }
 
-export function listProjectTasks(companyId: string, projectId: string): Promise<ProjectTask[]> {
-  return apiRequest<ProjectTask[]>(modulePath(companyId, projectId, "tasks"));
+export function listProjectTasks(companyId: string, projectId: string, query?: Record<string, string>): Promise<ProjectTask[]> {
+  return apiRequest<ProjectTask[]>(modulePath(companyId, projectId, "tasks", query));
+}
+
+export type ProjectTaskRequest = {
+  title: string;
+  description: string | null;
+  priority: ProjectPriority;
+  dueAtUtc: string | null;
+  assigneeCompanyMembershipId: string | null;
+};
+
+export function createProjectTask(companyId: string, projectId: string, request: ProjectTaskRequest): Promise<ProjectTask> {
+  return apiRequest<ProjectTask>(modulePath(companyId, projectId, "tasks"), { method: "POST", body: request });
+}
+
+export function updateProjectTask(companyId: string, projectId: string, taskId: string, request: ProjectTaskRequest): Promise<ProjectTask> {
+  return apiRequest<ProjectTask>(`${modulePath(companyId, projectId, "tasks")}/${encodeURIComponent(taskId)}`, { method: "PUT", body: request });
+}
+
+export function startProjectTask(companyId: string, projectId: string, taskId: string): Promise<ProjectTask> {
+  return apiRequest<ProjectTask>(`${modulePath(companyId, projectId, "tasks")}/${encodeURIComponent(taskId)}/start`, { method: "POST" });
+}
+
+export function completeProjectTask(companyId: string, projectId: string, taskId: string): Promise<ProjectTask> {
+  return apiRequest<ProjectTask>(`${modulePath(companyId, projectId, "tasks")}/${encodeURIComponent(taskId)}/complete`, { method: "POST" });
 }
 
 export function listProjectWorkers(companyId: string, projectId: string, query: Record<string, string>): Promise<ProjectWorkersPage> {
