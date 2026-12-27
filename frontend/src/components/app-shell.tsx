@@ -10,7 +10,6 @@ import { useCompanies } from "@/features/companies/company-provider";
 const navigation = [
   { label: "Overview", href: "/", icon: LayoutDashboard },
   { label: "Companies", href: "/companies", icon: Building2 },
-  { label: "Projects", href: "/projects", icon: FolderKanban },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -18,9 +17,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { session, refreshUser, logout } = useAuth();
   const { selectedCompany } = useCompanies();
+  const companyHref = selectedCompany ? `/companies/${encodeURIComponent(selectedCompany.id)}` : null;
+  const projectsHref = companyHref ? `${companyHref}/projects` : null;
   const [logoutPending, setLogoutPending] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
-  const activeItem = navigation.find((item) => item.href === pathname || (item.href !== "/" && pathname.startsWith(item.href)));
+  const activeItem = navigation.find((item) => item.href === pathname || (item.href === "/companies" && pathname === "/companies"));
+  const projectsActive = Boolean(projectsHref && pathname.startsWith(projectsHref));
 
   async function handleLogout() {
     setLogoutPending(true);
@@ -61,6 +63,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span aria-hidden="true" className="nav-glyph"><item.icon size={15} strokeWidth={1.8} /></span>{item.label}
             </Link>
           ))}
+          {selectedCompany && companyHref && projectsHref ? <div className="company-nav-group">
+            <div className="workspace-label company-nav-label">SELECTED COMPANY</div>
+            <Link aria-current={pathname === companyHref ? "page" : undefined} className={`nav-item company-nav-item${pathname === companyHref ? " nav-item-active" : ""}`} href={companyHref}>
+              <span aria-hidden="true" className="nav-glyph"><Building2 size={15} strokeWidth={1.8} /></span><span className="company-nav-name">{selectedCompany.name}</span>
+            </Link>
+            <Link aria-current={projectsActive ? "page" : undefined} className={`nav-item company-nav-item${projectsActive ? " nav-item-active" : ""}`} href={projectsHref}>
+              <span aria-hidden="true" className="nav-glyph"><FolderKanban size={15} strokeWidth={1.8} /></span>Projects
+            </Link>
+          </div> : null}
         </nav>
         <div className="sidebar-bottom">
           {session.status === "authenticated" ? (

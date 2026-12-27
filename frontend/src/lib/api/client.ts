@@ -46,7 +46,7 @@ type ApiRequestOptions = Omit<RequestInit, "body" | "credentials"> & {
   body?: unknown;
 };
 
-export async function apiRequest<T>(path: `/auth/${string}` | `/companies${string}`, options: ApiRequestOptions = {}): Promise<T> {
+export async function apiRequest<T>(path: `/auth/${string}` | `/companies${string}` | `/companies/${string}/projects${string}`, options: ApiRequestOptions = {}): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");

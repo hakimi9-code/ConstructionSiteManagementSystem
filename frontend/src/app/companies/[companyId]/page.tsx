@@ -51,6 +51,7 @@ export default function CompanyWorkspacePage() {
         <article className="company-detail-card"><span className="company-detail-label">ADDRESS</span><strong>{company.address ?? "Not provided"}</strong></article>
         <article className="company-detail-card"><span className="company-detail-label">TIME ZONE</span><strong>{company.defaultTimeZone}</strong></article>
       </div>
+      <section className="company-workspace-note company-project-entry"><div><div className="eyebrow dark-eyebrow">COMPANY PROJECTS</div><h2>Projects for {company.name}</h2><p>View and manage the projects that belong to this company. Project creation and access are handled inside this workspace.</p></div><Link className="company-secondary-link" href={`/companies/${encodeURIComponent(company.id)}/projects`}>View company projects <span aria-hidden="true">↗</span></Link></section>
       <section className="company-workspace-note"><div className="eyebrow dark-eyebrow">YOUR MEMBERSHIP</div><h2>Company workspace is ready.</h2><p>Your access is checked by SiteLedger whenever company data is requested.</p><div className="company-role-list">{company.currentUserMembershipRoleCodes.map((role) => <span className="company-role" key={role}>{role}</span>)}</div></section>
     </section>
   );
